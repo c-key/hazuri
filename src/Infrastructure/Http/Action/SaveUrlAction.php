@@ -1,0 +1,73 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Infrastructure\Http\Action;
+
+use App\Application\SaveUrlService;
+use App\Domain\Model\ApiToken;
+use App\Domain\Model\Url;
+use App\Domain\Model\Username;
+use InvalidArgumentException;
+use Nyholm\Psr7\Response;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+use Throwable;
+
+/**
+ * Primärer Adapter: PSR-15 RequestHandler zum Speichern einer URL.
+ * Route: POST /users/{username}/urls
+ * Body:  {"url": "https://example.com"}
+ *
+ * Erwartet die Request-Attribute `username` (von league/route gesetzt)
+ * und `apiToken` (von {@see \App\Infrastructure\Http\Middleware\ApiTokenAuthMiddleware} gesetzt).
+ */
+final class SaveUrlAction implements RequestHandlerInterface
+{
+    public function __construct(private SaveUrlService $service) {}
+
+    public function handle(ServerRequestInterface $request): ResponseInterface
+    {
+        $rawUsername = (string)($request->getAttribute('username') ?? '');
+        $token       = $request->getAttribute('apiToken');
+        if (!$token instanceof ApiToken) {
+            return $this->json(401, ['error' => 'Unauthorized']);
+        }
+
+        $raw  = (string)$request->getBody();
+        $body = json_decode($raw, true);
+        if (!is_array($body)) {
+            return $this->json(400, ['error' => 'Invalid JSON body']);
+        }
+
+        try {
+            $username = new Username($rawUsername);
+            $url      = new Url((string)($body['url'] ?? ''));
+        } catch (InvalidArgumentException $e) {
+            return $this->json(400, ['error' => $e->getMessage()]);
+        }
+
+        try {
+            $created = $this->service->save($username, $token, $url);
+        } catch (Throwable) {
+            return $this->json(500, ['error' => 'Internal error']);
+        }
+
+        if (!$created) {
+            return $this->json(409, ['status' => 'Already exists', 'hash' => $url->hash()]);
+        }
+        return $this->json(201, ['status' => 'Created', 'hash' => $url->hash()]);
+    }
+
+    /**
+     * @param array<string,mixed> $payload
+     */
+    private function json(int $status, array $payload): ResponseInterface
+    {
+        return new Response(
+            $status,
+            ['Content-Type' => 'application/json; charset=utf-8'],
+            json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
+        );
+    }
+}
