@@ -8,7 +8,6 @@ use App\Config\AppConfig;
 use App\Domain\Port\UrlRepository;
 use App\Domain\Port\UrlStore;
 use App\Domain\Port\UserRepository;
-use App\Infrastructure\Http\Action\ImportUrlsAction;
 use App\Infrastructure\Http\Action\SaveUrlAction;
 use App\Infrastructure\Http\Middleware\ApiTokenAuthMiddleware;
 use App\Infrastructure\Persistence\FileSystemUrlRepository;
@@ -111,15 +110,12 @@ return [
                 $c->get(AppConfig::class)
             )
         )),
-    ImportUrlsAction::class         => autowire(),
 
     // --- Routing ---------------------------------------------------------
     Router::class => factory(static function (ContainerInterface $c): Router {
         $router = new Router();
         $router->map('POST', '/users/{username}/urls', $c->get(SaveUrlAction::class))
                ->middleware($c->get(ApiTokenAuthMiddleware::class));
-        // Globaler Import: iteriert intern über alle User-Verzeichnisse.
-        $router->map('POST', '/import', $c->get(ImportUrlsAction::class));
         return $router;
     }),
 ];

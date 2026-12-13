@@ -88,12 +88,7 @@ final class UrlFileCollector implements IteratorAggregate
             return;
         }
 
-        $entries = @scandir($this->baseDir);
-        if ($entries === false) {
-            return;
-        }
-
-        foreach ($entries as $entry) {
+        foreach ($this->names($this->baseDir) as $entry) {
             if ($entry === '.' || $entry === '..') {
                 continue;
             }
@@ -128,12 +123,10 @@ final class UrlFileCollector implements IteratorAggregate
         if (!is_dir($urlsDir)) {
             return;
         }
-        $files = @scandir($urlsDir);
-        if ($files === false) {
+        if (is_link($urlsDir) || is_link($userDir)) {
             return;
         }
-
-        foreach ($files as $file) {
+        foreach ($this->names($urlsDir) as $file) {
             if ($file === '.' || $file === '..') {
                 continue;
             }
@@ -164,6 +157,23 @@ final class UrlFileCollector implements IteratorAggregate
     /**
      * Prüft, ob ein Dateiname mit einer bestimmten Endung endet.
      */
+    private function names(string $dir): Traversable
+    {
+        $handle = opendir($dir);
+        if (!$handle) {
+            throw new \RuntimeException('Cannot read storage directory');
+        }
+        try {
+            while (($name = readdir($handle)) !== false) {
+                if ($name !== '.' && $name !== '..' && !is_link($dir . DIRECTORY_SEPARATOR . $name)) {
+                    yield $name;
+                }
+            }
+        } finally {
+            closedir($handle);
+        }
+    }
+
     private function hasExt(string $file, string $ext): bool
     {
         return substr($file, -strlen($ext)) === $ext;

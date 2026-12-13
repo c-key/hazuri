@@ -127,6 +127,13 @@ final class BootstrapTest extends TestCase
         ];
     }
 
+    public function testGlobalImportIsNotRoutable(): void
+    {
+        $router = (new Bootstrap($this->projectDir))->buildContainer()->get(Router::class);
+        $this->expectException(\League\Route\Http\Exception\NotFoundException::class);
+        $router->dispatch((new Psr17Factory())->createServerRequest('POST', '/import'));
+    }
+
     public function testPsr17FactoryIsSharedAcrossInterfaces(): void
     {
         $container = (new Bootstrap($this->projectDir))->buildContainer();

@@ -52,7 +52,8 @@ final class FileSystemUrlRepository implements UrlRepository
 
     public function exists(Username $user, ApiToken $token, Url $url): bool
     {
-        return is_file($this->filePath($user, $token, $url));
+        $path = $this->filePath($user, $token, $url);
+        return is_file($path) || is_file($path . '.processing') || is_file($path . '.done');
     }
 
     public function save(Username $user, ApiToken $token, Url $url): void

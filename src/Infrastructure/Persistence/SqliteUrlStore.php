@@ -67,6 +67,21 @@ final class SqliteUrlStore implements UrlStore
     public function storeByHash(string $userHash, string $tokenHash, Url $url): bool
     {
         $pdo      = $this->pdoFor($userHash, $tokenHash);
+        $pdo->beginTransaction();
+        try {
+            $created = $this->insert($pdo, $userHash, $tokenHash, $url);
+            $pdo->commit();
+            return $created;
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+    }
+
+    private function insert(PDO $pdo, string $userHash, string $tokenHash, Url $url): bool
+    {
         $urlHash  = $url->hash();
         $parts    = $this->urlProcessor->parse($url->value());
 
@@ -116,6 +131,8 @@ final class SqliteUrlStore implements UrlStore
             return $this->pdos[$cacheKey];
         }
 
+        // Nur die zuletzt verwendete Verbindung behalten: der Collector arbeitet je Benutzer.
+        $this->pdos = [];
         $userDir = $this->config->userDir($userHash, $tokenHash);
         if (!is_dir($userDir) && !@mkdir($userDir, 0775, true) && !is_dir($userDir)) {
             $this->logger->error('Cannot create user dir', ['dir' => $userDir]);

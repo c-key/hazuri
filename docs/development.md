@@ -1,4 +1,6 @@
-# Bookmark Manager (URL-Saver)
+# Hazuri – Entwicklung
+
+[V1-Entscheidungen und Ausbauplan](v1.md) · [Archivkonzept](archive.md)
 
 Minimale PHP-Anwendung (PHP 8.2+) strukturiert nach **KISS**, **Domain Driven
 Design** und **Ports & Adapters (Hexagonal)**. Die HTTP-Schicht ist konsequent
@@ -42,7 +44,7 @@ src/
     ├── Http/HttpKernel.php                    # Request erzeugen -> dispatchen -> emittieren
     ├── Http/ResponseSender.php                # SAPI-Emitter (Status/Header/Body)
     ├── Http/Action/SaveUrlAction.php          # PSR-15 RequestHandler (POST /users/{username}/urls)
-    ├── Http/Action/ImportUrlsAction.php       # PSR-15 RequestHandler (POST /import)
+    ├── Http/Action/ImportUrlsAction.php       # Altadapter: immer 404, nicht registriert
     ├── Http/Middleware/ApiTokenAuthMiddleware.php  # PSR-15 Bearer-Auth-Middleware
     ├── Persistence/FileSystemUrlRepository.php     # UrlRepository-Adapter (Dateien)
     ├── Persistence/FileUserRepository.php          # UserRepository-Adapter (Verzeichnisschema)
@@ -184,11 +186,18 @@ Antworten:
 | 404    | Route nicht gefunden                   |
 | 405    | Method not allowed                     |
 
-### `POST /import`
+### Globaler Import (nur CLI/Cron, kein HTTP-Endpunkt)
+
+```sh
+php bin/import.php
+# Beispiel für die Crontab, absolute Pfade an das Hosting anpassen:
+*/5 * * * * /usr/bin/php /home/account/hazuri/bin/import.php
+```
+
+PHP CLI ≥ 8.2 mit PDO SQLite und Composer-Abhängigkeiten verwenden. `storage/` außerhalb des Webroots bereitstellen, mit Schreibrechten für den Cron-Benutzer. `flock` verhindert überlappende CLI-Läufe auf einem gemeinsamen sperrfähigen Dateisystem. Exit 0: kein gemeldeter Fehler (auch beim Erreichen des Zeitbudgets), 1: Fehler, 75: bereits aktiv. Weiches Budget von 20 Sekunden, ggf. kürzer durch PHP-Limit; geprüft zwischen Dateien, keine harte Laufzeitgarantie. Der nächste Cronlauf fährt fort. Nach Update kompilierten DI-Cache erneuern. Den bisherigen Installationshelfer nicht laufen lassen: er würde auch `bin/` verschieben.
 
 Importiert alle bislang als Dateien gespeicherten URLs **aller** Benutzer in
-die pro-User SQLite-DBs. Der Endpoint iteriert intern über alle
-User-Verzeichnisse; es sind keine Parameter nötig.
+die pro-User SQLite-DBs.
 
 Ablauf pro Datei (zweiphasiger Rename-Handshake, idempotent & wiederaufnehmbar):
 
@@ -200,10 +209,9 @@ verwaiste `.processing`-Dateien (älter als 3 Tage) werden für einen Folgelauf
 wiederhergestellt. `max_execution_time` wird mit Sicherheitsmarge respektiert –
 bei Erreichen bricht der Lauf sauber ab und ein erneuter Aufruf setzt fort.
 
-Antwort (200) mit Statistik:
+CLI-Ausgabe (JSON auf stdout):
 ```json
 {
-  "status": "Imported",
   "imported": 3,
   "skipped": 1,
   "failed": 0,
@@ -221,8 +229,8 @@ curl -i -X POST http://127.0.0.1:8123/users/alice/urls \
   -H "Content-Type: application/json" \
   -d '{"url":"https://example.com/foo"}'
 
-# Import anstoßen
-curl -i -X POST http://127.0.0.1:8123/import
+# Import nur per CLI
+php bin/import.php
 ```
 
 ## Logging (PSR-3)
@@ -248,6 +256,8 @@ Domain- und Application-Kern (`Username`, `Url`, `SaveUrlService`) bleiben
 bewusst log-frei, um den Kern frei von I/O zu halten.
 
 ## Deployment (`public/install.php`)
+
+**Nicht im aktuellen Checkout ausführen:** Der bisherige Helfer würde unter anderem `bin/` verschieben. Überarbeitung separat vorgesehen.
 
 `public/install.php` verschiebt einmalig nach dem Deployment alle für den
 produktiven Betrieb **nicht** benötigten Dateien/Ordner (Tests, README, dieses
@@ -319,7 +329,7 @@ Die Tests liegen unter `tests/` und kombinieren bewusst zwei Stile:
 ### Aktueller Stand
 
 ```
-PHPUnit 10.5.63 (PHP 8.3.15)
+PHPUnit 10.5.63 (PHP 8.2.35)
 
-OK (72 tests, 126 assertions)
+OK (76 tests, 144 assertions)
 ```

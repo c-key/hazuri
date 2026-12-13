@@ -68,11 +68,14 @@ final class ImportUrlsService
     /**
      * @return array{imported:int, skipped:int, failed:int, users:int, max_execution_time:bool}
      */
-    public function import(): array
+    public function import(int $budgetSeconds = 20): array
     {
+        if ($budgetSeconds < 1) {
+            throw new InvalidArgumentException('Positive import budget required');
+        }
         $stats = new ImportStats();
 
-        $deadline  = $this->computeDeadline();
+        $deadline = min(microtime(true) + $budgetSeconds, $this->computeDeadline() ?? INF);
         $startedAt = microtime(true);
 
         // Der Collector liefert die zu importierenden Dateien aller User
@@ -118,8 +121,8 @@ final class ImportUrlsService
             return;
         }
 
-        $raw = @file_get_contents($processingPath);
-        if ($raw === false) {
+        $raw = @file_get_contents($processingPath, false, null, 0, 2049);
+        if ($raw === false || strlen($raw) > 2048) {
             $stats->incFailed();
             $this->logger->warning('Cannot read url file', ['path' => $processingPath]);
             return;
@@ -157,6 +160,7 @@ final class ImportUrlsService
         // Datei als abgeschlossen markieren, damit sie nicht erneut verarbeitet wird.
         $donePath = $path . self::EXT_DONE;
         if (!@rename($processingPath, $donePath)) {
+            $stats->incFailed();
             $this->logger->warning('Cannot mark url file as done after import', [
                 'path' => $processingPath,
             ]);

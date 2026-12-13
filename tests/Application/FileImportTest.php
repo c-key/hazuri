@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Application;
+
+use App\Application\ImportUrlsService;
+use App\Application\SaveUrlService;
+use App\Domain\Model\ApiToken;
+use App\Domain\Model\Url;
+use App\Domain\Model\Username;
+use App\Infrastructure\Persistence\FileSystemUrlRepository;
+use App\Infrastructure\Persistence\SqliteUrlStore;
+use PDO;
+use PHPUnit\Framework\TestCase;
+
+final class FileImportTest extends TestCase
+{
+    private string $base;
+    private string $dir;
+    private string $file;
+    private SaveUrlService $save;
+    private Username $user;
+    private ApiToken $token;
+    private Url $url;
+
+    protected function setUp(): void
+    {
+        $this->base = sys_get_temp_dir() . '/hazuri_' . bin2hex(random_bytes(10));
+        $this->save = new SaveUrlService(new FileSystemUrlRepository($this->base));
+        $this->user = new Username('alice');
+        $this->token = new ApiToken('test');
+        $this->url = new Url('https://example.org:8443/path?q=1#anchor');
+        $this->dir = $this->base . '/' . $this->user->hash() . '_' . $this->token->hash();
+        $this->file = $this->dir . '/urls/' . $this->url->hash();
+    }
+
+    protected function tearDown(): void
+    {
+        $tree = new \RecursiveDirectoryIterator($this->base, \FilesystemIterator::SKIP_DOTS);
+        foreach (new \RecursiveIteratorIterator($tree, \RecursiveIteratorIterator::CHILD_FIRST) as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($this->base);
+    }
+
+    private function submit(): bool
+    {
+        return $this->save->save($this->user, $this->token, $this->url);
+    }
+
+    public function testFileFirstAndDuplicateAcrossStates(): void
+    {
+        self::assertTrue($this->submit());
+        self::assertFileDoesNotExist($this->dir . '/db.sqlite');
+        self::assertFalse($this->submit());
+        rename($this->file, $this->file . '.processing');
+        self::assertFalse($this->submit());
+        rename($this->file . '.processing', $this->file);
+        $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
+        self::assertSame(1, $import->import()['imported']);
+        self::assertSame($this->url->value(), file_get_contents($this->file . '.done'));
+        self::assertFalse($this->submit());
+        self::assertSame(0, $import->import()['imported']);
+        rename($this->file . '.done', $this->file);
+        self::assertSame(1, $import->import()['skipped']);
+        $db = new PDO('sqlite:' . $this->dir . '/db.sqlite');
+        self::assertSame(1, (int) $db->query('SELECT COUNT(*) FROM user_urls')->fetchColumn());
+    }
+
+    public function testUnavailableDatabasePreservesFile(): void
+    {
+        mkdir($this->dir . '/db.sqlite', 0700, true);
+        self::assertTrue($this->submit());
+        $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
+        self::assertSame(1, $import->import()['failed']);
+        self::assertSame($this->url->value(), file_get_contents($this->file . '.processing'));
+        self::assertFileDoesNotExist($this->file . '.done');
+    }
+
+    public function testLinkFailureRollsBackUrl(): void
+    {
+        $this->submit();
+        $db = new PDO('sqlite:' . $this->dir . '/db.sqlite');
+        (new \App\Infrastructure\Persistence\SqliteSchemaInitializer())->initialize($db);
+        $db->exec("CREATE TRIGGER reject_link BEFORE INSERT ON user_urls BEGIN SELECT RAISE(ABORT, 'test'); END");
+        $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
+        self::assertSame(1, $import->import()['failed']);
+        self::assertSame(0, (int) $db->query('SELECT COUNT(*) FROM urls')->fetchColumn());
+        self::assertFileExists($this->file . '.processing');
+    }
+}
