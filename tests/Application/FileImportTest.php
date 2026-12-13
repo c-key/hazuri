@@ -67,6 +67,25 @@ final class FileImportTest extends TestCase
         self::assertSame(1, (int) $db->query('SELECT COUNT(*) FROM user_urls')->fetchColumn());
     }
 
+    public function testSecondWriterCannotOverwritePublishedEntry(): void
+    {
+        $writer = new FileSystemUrlRepository($this->base);
+        self::assertFalse($writer->exists($this->user, $this->token, $this->url));
+        self::assertTrue($this->submit());
+        self::assertSame([], glob($this->dir . '/.pending-*'));
+        $this->expectException(\App\Domain\Port\DuplicateUrl::class);
+        $writer->save($this->user, $this->token, $this->url);
+    }
+
+    public function testPartialWriteIsOutsideImportScan(): void
+    {
+        mkdir($this->dir . '/urls', 0700, true);
+        file_put_contents($this->dir . '/.pending-test', 'https://unfinished.example');
+        $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
+        self::assertSame(0, $import->import()->imported());
+        self::assertFileExists($this->dir . '/.pending-test');
+    }
+
     public function testUnavailableDatabasePreservesFile(): void
     {
         mkdir($this->dir . '/db.sqlite', 0700, true);

@@ -21,7 +21,11 @@ final class SaveUrlService
         if ($this->repository->exists($user, $token, $url)) {
             return false;
         }
-        $this->repository->save($user, $token, $url);
-        return true;
+        try {
+            $this->repository->save($user, $token, $url);
+            return true;
+        } catch (\App\Domain\Port\DuplicateUrl) {
+            return false;
+        }
     }
 }
