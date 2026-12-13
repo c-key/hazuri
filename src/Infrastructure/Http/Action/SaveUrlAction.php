@@ -60,10 +60,10 @@ final class SaveUrlAction implements RequestHandlerInterface
             return $this->json(500, ['error' => 'Internal error']);
         }
 
-        if (!$created) {
-            return $this->json(409, ['status' => 'Already exists', 'hash' => $url->hash()]);
-        }
-        return $this->json(201, ['status' => 'Created', 'hash' => $url->hash()]);
+        return $created->fold(
+            fn(Url $saved): ResponseInterface => $this->json(201, ['status' => 'Created', 'hash' => $saved->hash()]),
+            fn(\App\Domain\Port\DuplicateUrl $duplicate): ResponseInterface => $this->json(409, ['status' => 'Already exists', 'hash' => $url->hash()]),
+        );
     }
 
     /**

@@ -52,8 +52,9 @@ final class FileSystemUrlRepository implements UrlRepository
         return false;
     }
 
+    /** @return \App\Shared\Result\Result<Url, DuplicateUrl> */
     #[\Override]
-    public function save(Username $user, ApiToken $token, Url $url): void
+    public function save(Username $user, ApiToken $token, Url $url): \App\Shared\Result\Result
     {
         $dir = $this->directory($user, $token);
         $this->ensureDirectory($dir);
@@ -69,13 +70,14 @@ final class FileSystemUrlRepository implements UrlRepository
             }
             clearstatcache();
             if ($this->exists($user, $token, $url)) {
-                throw new DuplicateUrl();
+                return \App\Shared\Result\Result::failure(DuplicateUrl::AlreadyExists);
             }
             $this->publish($root, $dir . DIRECTORY_SEPARATOR . $url->hash(), $url->value());
         } finally {
             fclose($lock);
         }
         $this->logger?->info('URL stored', ['user' => $user->hash(), 'urlHash' => $url->hash()]);
+        return \App\Shared\Result\Result::success($url);
     }
 
     private function publish(string $root, string $target, string $value): void

@@ -1,23 +1,13 @@
 <?php
 declare(strict_types=1);
-
 namespace Tests\Application;
 
 use App\Application\SaveUrlService;
-use App\Domain\Model\ApiToken;
-use App\Domain\Model\Url;
-use App\Domain\Model\Username;
-use App\Domain\Port\UrlRepository;
+use App\Domain\Model\{ApiToken, Url, Username};
+use App\Domain\Port\{DuplicateUrl, UrlRepository};
+use App\Shared\Result\Result;
 use PHPUnit\Framework\TestCase;
 
-/**
- * London-Style (mockist) Tests für {@see SaveUrlService}.
- *
- * Fokus liegt auf den Interaktionen zwischen dem Service und seinem
- * Kollaborator (Port {@see UrlRepository}). Es wird kein echtes Dateisystem
- * benutzt – stattdessen werden Erwartungen an die Aufrufe gestellt
- * (Verhalten statt Zustand).
- */
 final class SaveUrlServiceLondonTest extends TestCase
 {
     private Username $user;
@@ -26,71 +16,52 @@ final class SaveUrlServiceLondonTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->user  = new Username('alice');
-        $this->token = new ApiToken('s3cret-token');
-        $this->url   = new Url('https://example.com/foo');
+        $this->user = new Username('alice');
+        $this->token = new ApiToken('test');
+        $this->url = new Url('https://example.com/foo');
     }
 
-    public function testSavesUrlWhenItDoesNotExistYet(): void
+    public function testSavesOnlyAfterCheckingExistence(): void
     {
         $repo = $this->createMock(UrlRepository::class);
-
-        $repo->expects(self::once())
-            ->method('exists')
-            ->with(
-                self::identicalTo($this->user),
-                self::identicalTo($this->token),
-                self::identicalTo($this->url),
-            )
-            ->willReturn(false);
-
-        $repo->expects(self::once())
-            ->method('save')
-            ->with(
-                self::identicalTo($this->user),
-                self::identicalTo($this->token),
-                self::identicalTo($this->url),
-            );
-
-        $service = new SaveUrlService($repo);
-
-        self::assertTrue($service->save($this->user, $this->token, $this->url));
-    }
-
-    public function testDoesNotSaveWhenUrlAlreadyExists(): void
-    {
-        $repo = $this->createMock(UrlRepository::class);
-
-        $repo->expects(self::once())
-            ->method('exists')
-            ->willReturn(true);
-
-        // Wichtigste London-Erwartung: save() darf NICHT aufgerufen werden.
-        $repo->expects(self::never())
-            ->method('save');
-
-        $service = new SaveUrlService($repo);
-
-        self::assertFalse($service->save($this->user, $this->token, $this->url));
-    }
-
-    public function testExistsIsCalledBeforeSave(): void
-    {
-        $repo = $this->createMock(UrlRepository::class);
-
-        $calls = [];
-        $repo->method('exists')
-            ->willReturnCallback(function () use (&$calls): bool {
-                $calls[] = 'exists';
+        $checked = false;
+        $repo->expects(self::once())->method('exists')->with($this->user, $this->token, $this->url)
+            ->willReturnCallback(static function () use (&$checked): bool {
+                $checked = true;
                 return false;
             });
-        $repo->method('save')
-            ->willReturnCallback(function () use (&$calls): void {
-                $calls[] = 'save';
+        $repo->expects(self::once())->method('save')->with($this->user, $this->token, $this->url)
+            ->willReturnCallback(function () use (&$checked): Result {
+                self::assertTrue($checked);
+                return Result::success($this->url);
             });
+        self::assertTrue((new SaveUrlService($repo))->save($this->user, $this->token, $this->url)->isSuccess());
+    }
 
+    public function testDoesNotSaveKnownDuplicate(): void
+    {
+        $repo = $this->createMock(UrlRepository::class);
+        $repo->expects(self::once())->method('exists')->willReturn(true);
+        $repo->expects(self::never())->method('save');
+        $result = (new SaveUrlService($repo))->save($this->user, $this->token, $this->url);
+        self::assertEquals(Result::failure(DuplicateUrl::AlreadyExists), $result);
+    }
+
+    public function testConcurrentConflictPassesThrough(): void
+    {
+        $repo = $this->createStub(UrlRepository::class);
+        $repo->method('exists')->willReturn(false);
+        $conflict = Result::failure(DuplicateUrl::AlreadyExists);
+        $repo->method('save')->willReturn($conflict);
+        self::assertSame($conflict, (new SaveUrlService($repo))->save($this->user, $this->token, $this->url));
+    }
+
+    public function testStorageFailureIsNotADuplicate(): void
+    {
+        $repo = $this->createStub(UrlRepository::class);
+        $repo->method('exists')->willReturn(false);
+        $repo->method('save')->willThrowException(new \RuntimeException('disk error'));
+        $this->expectException(\RuntimeException::class);
         (new SaveUrlService($repo))->save($this->user, $this->token, $this->url);
-
-        self::assertSame(['exists', 'save'], $calls);
     }
 }

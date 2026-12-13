@@ -45,7 +45,7 @@ final class FileImportTest extends TestCase
 
     private function submit(): bool
     {
-        return $this->save->save($this->user, $this->token, $this->url);
+        return $this->save->save($this->user, $this->token, $this->url)->isSuccess();
     }
 
     public function testFileFirstAndDuplicateAcrossStates(): void
@@ -73,8 +73,9 @@ final class FileImportTest extends TestCase
         self::assertFalse($writer->exists($this->user, $this->token, $this->url));
         self::assertTrue($this->submit());
         self::assertSame([], glob($this->dir . '/.pending-*'));
-        $this->expectException(\App\Domain\Port\DuplicateUrl::class);
-        $writer->save($this->user, $this->token, $this->url);
+        $result = $writer->save($this->user, $this->token, $this->url);
+        self::assertFalse($result->isSuccess());
+        self::assertSame($this->url->value(), file_get_contents($this->file));
     }
 
     public function testPartialWriteIsOutsideImportScan(): void

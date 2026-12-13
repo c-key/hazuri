@@ -17,5 +17,6 @@ interface UrlRepository
 {
     public function exists(Username $user, ApiToken $token, Url $url): bool;
 
-    public function save(Username $user, ApiToken $token, Url $url): void;
+    /** @return \App\Shared\Result\Result<Url, DuplicateUrl> */
+    public function save(Username $user, ApiToken $token, Url $url): \App\Shared\Result\Result;
 }
