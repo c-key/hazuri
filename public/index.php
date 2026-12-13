@@ -5,6 +5,7 @@ use App\Application\SaveUrlService;
 use App\Infrastructure\Http\Action\SaveUrlAction;
 use App\Infrastructure\Http\Response;
 use App\Infrastructure\Persistence\FileSystemUrlRepository;
+use App\Infrastructure\Persistence\FileUserRepository;
 use App\Infrastructure\Security\ApiTokenAuthenticator;
 
 require dirname(__DIR__) . '/src/autoload.php';
@@ -14,7 +15,8 @@ $config = require dirname(__DIR__) . '/config/config.php';
 $repository    = new FileSystemUrlRepository($config['storage_dir']);
 $service       = new SaveUrlService($repository);
 $action        = new SaveUrlAction($service);
-$authenticator = new ApiTokenAuthenticator((array)($config['api_tokens'] ?? []));
+$userRepo      = new FileUserRepository($config['storage_dir']);
+$authenticator = new ApiTokenAuthenticator($userRepo);
 
 // --- Request lesen --------------------------------------------------------
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
