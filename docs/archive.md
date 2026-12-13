@@ -16,6 +16,10 @@
 4. Geprüftes Paket atomar veröffentlichen, Katalog und Hashindex atomar aktualisieren. Erst wenn Paket und Index verifiziert sind, dürfen die zugehörigen losen Kopien in einem separaten, wiederaufnehmbaren Schritt entfernt werden. Bei Fehlern nie die letzte Dateikopie aufgeben. Keine automatische Löschung ganzer Archive.
 5. Restore in isoliertes Verzeichnis mit geprüften Namen, Größenlimits und Hashvergleich. Aus Originalen eine leere DB aufbauen, Hashmengen abgleichen. Jährlicher Restore-Test und unabhängiges externes Backup empfohlen.
 
+## Aufbewahrung (geplant)
+
+`archive_retention_days = null` bedeutet unbegrenzt. Nur explizit positive ganze Tage zulassen, ab verifiziertem Abschluss in UTC. Zuerst Vorschau mit Anzahl und Größe; nur vollständige, geprüfte Teile mit gesichertem Wiederherstellungsweg und intakter SQLite-Projektion berücksichtigen. Bei fehlender Sicherung oder unklarem Status nichts löschen. Index und Katalog unabhängig erhalten. Ablauf löscht keine URI aus der Sammlung. Noch kein Löschjob aktiv.
+
 ## Noch zu klären
 
 Hosting-Limits für Inodes, Speicherplatz, PHP-RAM, Cronlaufzeit und Kompression; Aufbewahrungsfrist und externe Sicherung. Vor Aktivierung Abbrüche zwischen allen Schritten, beschädigte Teile, fehlenden Index, volle Platte, Duplikate bei DB-Ausfall und Benutzertrennung testen.
