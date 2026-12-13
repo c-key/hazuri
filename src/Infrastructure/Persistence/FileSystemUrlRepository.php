@@ -14,7 +14,7 @@ use RuntimeException;
 /**
  * Adapter (Hexagonal): Datei-basierte Persistenz.
  *
- * Verzeichnis = storage/<sha256(username)>_<sha256(token)>
+ * Verzeichnis = storage/<sha256(username)>_<sha256(token)>/urls
  * Dateiname   = sha256(url)
  *
  * Trennzeichen `_` zwischen User- und Token-Hash, da es auf allen gängigen
@@ -26,7 +26,8 @@ use RuntimeException;
  */
 final class FileSystemUrlRepository implements UrlRepository
 {
-    private const SEPARATOR = '_';
+    private const SEPARATOR    = '_';
+    private const URLS_SUBDIR  = 'urls';
 
     private string $baseDir;
     private LoggerInterface $logger;
@@ -86,6 +87,7 @@ final class FileSystemUrlRepository implements UrlRepository
         $userDirName = $user->hash() . self::SEPARATOR . $token->hash();
         $candidate   = $this->baseDir . DIRECTORY_SEPARATOR
                      . $userDirName . DIRECTORY_SEPARATOR
+                     . self::URLS_SUBDIR . DIRECTORY_SEPARATOR
                      . $url->hash();
 
         // Defense-in-depth: Verzeichnis muss innerhalb baseDir liegen.

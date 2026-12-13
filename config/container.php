@@ -1,13 +1,18 @@
 <?php
 declare(strict_types=1);
 
+use App\Application\ImportUrlsService;
 use App\Application\SaveUrlService;
+use App\Config\AppConfig;
 use App\Domain\Port\UrlRepository;
+use App\Domain\Port\UrlStore;
 use App\Domain\Port\UserRepository;
+use App\Infrastructure\Http\Action\ImportUrlsAction;
 use App\Infrastructure\Http\Action\SaveUrlAction;
 use App\Infrastructure\Http\Middleware\ApiTokenAuthMiddleware;
 use App\Infrastructure\Persistence\FileSystemUrlRepository;
 use App\Infrastructure\Persistence\FileUserRepository;
+use App\Infrastructure\Persistence\SqliteUrlStore;
 use App\Infrastructure\Security\ApiTokenAuthenticator;
 use League\Route\Router;
 use Monolog\Handler\RotatingFileHandler;
@@ -38,16 +43,16 @@ use function DI\get;
  *  - Router mit registrierter Route
  *  - Alle übrigen Klassen via Autowiring.
  */
-$config = require __DIR__ . '/config.php';
+$appConfig = AppConfig::fromArray(require __DIR__ . '/config.php');
 
 return [
     // --- Konfiguration ---------------------------------------------------
-    'config.storage_dir' => $config['storage_dir'],
-    'config.log_dir'     => $config['storage_dir'] . DIRECTORY_SEPARATOR . 'logs',
+    // AppConfig ist der einzige Zugriffspunkt auf Konfigurationswerte.
+    AppConfig::class => $appConfig,
 
     // --- Logger (PSR-3) --------------------------------------------------
     LoggerInterface::class => factory(static function (ContainerInterface $c): LoggerInterface {
-        $logDir = $c->get('config.log_dir');
+        $logDir = $c->get(AppConfig::class)->logDir();
         if (!is_dir($logDir) && !@mkdir($logDir, 0775, true) && !is_dir($logDir)) {
             return new NullLogger();
         }
@@ -71,22 +76,40 @@ return [
         ->constructorParameter('streamFactory', get(Psr17Factory::class)),
 
     // --- Persistenz / Security (Ports -> Adapter) ------------------------
-    UrlRepository::class => autowire(FileSystemUrlRepository::class)
-        ->constructorParameter('baseDir', get('config.storage_dir')),
+    UrlRepository::class => factory(static fn (ContainerInterface $c): UrlRepository
+        => new FileSystemUrlRepository(
+            $c->get(AppConfig::class)->storageDir(),
+            $c->get(LoggerInterface::class)
+        )),
 
-    UserRepository::class => autowire(FileUserRepository::class)
-        ->constructorParameter('baseDir', get('config.storage_dir')),
+    UserRepository::class => factory(static fn (ContainerInterface $c): UserRepository
+        => new FileUserRepository($c->get(AppConfig::class)->storageDir())),
+
+    UrlStore::class => factory(static fn (ContainerInterface $c): UrlStore
+        => new SqliteUrlStore(
+            $c->get(AppConfig::class)->storageDir(),
+            $c->get(LoggerInterface::class)
+        )),
 
     ApiTokenAuthenticator::class    => autowire(),
     ApiTokenAuthMiddleware::class   => autowire(),
     SaveUrlService::class           => autowire(),
     SaveUrlAction::class            => autowire(),
+    ImportUrlsService::class        => factory(static fn (ContainerInterface $c): ImportUrlsService
+        => new ImportUrlsService(
+            $c->get(AppConfig::class)->storageDir(),
+            $c->get(UrlStore::class),
+            $c->get(LoggerInterface::class)
+        )),
+    ImportUrlsAction::class         => autowire(),
 
     // --- Routing ---------------------------------------------------------
     Router::class => factory(static function (ContainerInterface $c): Router {
         $router = new Router();
         $router->map('POST', '/users/{username}/urls', $c->get(SaveUrlAction::class))
                ->middleware($c->get(ApiTokenAuthMiddleware::class));
+        // Globaler Import: iteriert intern über alle User-Verzeichnisse.
+        $router->map('POST', '/import', $c->get(ImportUrlsAction::class));
         return $router;
     }),
 ];

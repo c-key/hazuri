@@ -1,4 +1,4 @@
-# KISS URL Saver
+# Bookmark Manager
 
 Minimale PHP-Anwendung (PHP 8.3+) strukturiert nach **KISS**, **Domain Driven
 Design** und **Ports & Adapters (Hexagonal)**. HTTP-Schicht ist konsequent
