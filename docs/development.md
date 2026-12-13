@@ -255,24 +255,11 @@ Geloggt wird in den Infrastruktur-Adaptern (`FileSystemUrlRepository`,
 Domain- und Application-Kern (`Username`, `Url`, `SaveUrlService`) bleiben
 bewusst log-frei, um den Kern frei von I/O zu halten.
 
-## Deployment (`public/install.php`)
+## Deployment – ehemaliger Installationshelfer
 
-**Nicht im aktuellen Checkout ausführen:** Der bisherige Helfer würde unter anderem `bin/` verschieben. Überarbeitung separat vorgesehen.
+Der frühere `public/install.php` sollte einen vollständig hochgeladenen Projektbaum einmalig verkleinern. Er behielt `public/` (nur Front Controller und Rewrite-Regeln), `src/`, `config/`, `storage/`, `vendor/` und `composer.json`. Andere Dateien inklusive des Helfers verschob er nach `ToDelete/` zur manuellen Kontrolle und Löschung. Das konnte auch CLI-Jobs, Git-Metadaten und Lockdateien betreffen. Die Aufräumfunktion wurde entfernt.
 
-`public/install.php` verschiebt einmalig nach dem Deployment alle für den
-produktiven Betrieb **nicht** benötigten Dateien/Ordner (Tests, README, dieses
-Skript selbst usw.) in einen Ordner `ToDelete/` im Projekt-Root. Benötigt
-bleiben `public/` (nur `index.php` + `.htaccess`), `src/`, `config/`,
-`storage/`, `vendor/` und `composer.json`.
-
-```powershell
-# per CLI
-php public/install.php
-# oder per Browser: http://<host>/install.php
-```
-
-Aus Sicherheitsgründen sollte das Skript samt `ToDelete/` anschließend manuell
-entfernt werden.
+Später stattdessen ein Release in einem separaten Zielverzeichnis erzeugen, einschließlich `bin/`, Migrationen und Produktionsabhängigkeiten. Nur `public/` ausliefern, `storage/` unabhängig erhalten. Kein über HTTP startbarer Datei-Umbau.
 
 ## Tests
 
