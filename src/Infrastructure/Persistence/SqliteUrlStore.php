@@ -24,11 +24,13 @@ final class SqliteUrlStore implements UrlStore
         $this->config = $config ?? new AppConfig($baseDir);
     }
 
+    #[\Override]
     public function store(Username $user, ApiToken $token, Url $url): bool
     {
         return $this->storeByHash($user->hash(), $token->hash(), $url);
     }
 
+    #[\Override]
     public function storeByHash(string $userHash, string $tokenHash, Url $url): bool
     {
         $parts = ($this->urlProcessor ?? new UrlProcessor())->parse($url->value());

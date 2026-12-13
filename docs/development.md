@@ -2,7 +2,7 @@
 
 [V1-Entscheidungen und Ausbauplan](v1.md) · [Archivkonzept](archive.md)
 
-Minimale PHP-Anwendung (PHP 8.2+) strukturiert nach **KISS**, **Domain Driven
+Minimale PHP-Anwendung (Ziel: PHP 8.5.x und 8.6.x, [Portierungsstand](runtime.md)) strukturiert nach **KISS**, **Domain Driven
 Design** und **Ports & Adapters (Hexagonal)**. Die HTTP-Schicht ist konsequent
 **PSR-7** (HTTP-Messages) und **PSR-15** (Server-Request-Handler/Middleware);
 Routing via [`league/route`](https://route.thephpleague.com/), PSR-7/PSR-17-Impl
@@ -194,7 +194,7 @@ php bin/import.php
 */5 * * * * /usr/bin/php /home/account/hazuri/bin/import.php
 ```
 
-PHP CLI ≥ 8.2 mit PDO SQLite und Composer-Abhängigkeiten verwenden. `storage/` außerhalb des Webroots bereitstellen, mit Schreibrechten für den Cron-Benutzer. `flock` verhindert überlappende CLI-Läufe auf einem gemeinsamen sperrfähigen Dateisystem. Exit 0: kein gemeldeter Fehler (auch beim Erreichen des Zeitbudgets), 1: Fehler, 75: bereits aktiv. Weiches Budget von 20 Sekunden, ggf. kürzer durch PHP-Limit; geprüft zwischen Dateien, keine harte Laufzeitgarantie. Der nächste Cronlauf fährt fort. Nach Update kompilierten DI-Cache erneuern. Den bisherigen Installationshelfer nicht laufen lassen: er würde auch `bin/` verschieben.
+PHP CLI 8.5.x oder 8.6.x mit mbstring, PDO SQLite (SQLite ≥ 3.35) und Composer-Abhängigkeiten verwenden. `storage/` außerhalb des Webroots bereitstellen, mit Schreibrechten für den Cron-Benutzer. `flock` verhindert überlappende CLI-Läufe auf einem gemeinsamen sperrfähigen Dateisystem. Exit 0: kein gemeldeter Fehler (auch beim Erreichen des Zeitbudgets), 1: Fehler, 75: bereits aktiv. Weiches Budget von 20 Sekunden, ggf. kürzer durch PHP-Limit; geprüft zwischen Dateien, keine harte Laufzeitgarantie. Der nächste Cronlauf fährt fort. Nach Update kompilierten DI-Cache erneuern. Den bisherigen Installationshelfer nicht laufen lassen: er würde auch `bin/` verschieben.
 
 Importiert alle bislang als Dateien gespeicherten URLs **aller** Benutzer in
 die pro-User SQLite-DBs.
@@ -313,10 +313,10 @@ Die Tests liegen unter `tests/` und kombinieren bewusst zwei Stile:
     `UserRepository`; verifiziert, dass das Repository bei fehlendem/ungültigem
     `Authorization`-Header oder leerem Username gar nicht erst befragt wird.
 
-### Aktueller Stand
+### Basistest vor der Runtime-Umstellung (kein Test der Zielversionen)
 
 ```
 PHPUnit 10.5.63 (PHP 8.2.35)
 
-OK (76 tests, 144 assertions)
+OK (82 tests, 161 assertions)
 ```
