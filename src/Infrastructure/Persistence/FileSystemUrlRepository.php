@@ -7,6 +7,8 @@ use App\Domain\Model\ApiToken;
 use App\Domain\Model\Url;
 use App\Domain\Model\Username;
 use App\Domain\Port\UrlRepository;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 
 /**
@@ -27,16 +29,21 @@ final class FileSystemUrlRepository implements UrlRepository
     private const SEPARATOR = '_';
 
     private string $baseDir;
+    private LoggerInterface $logger;
 
-    public function __construct(string $baseDir)
+    public function __construct(string $baseDir, ?LoggerInterface $logger = null)
     {
+        $this->logger = $logger ?? new NullLogger();
         if (!is_dir($baseDir)) {
             if (!mkdir($baseDir, 0775, true) && !is_dir($baseDir)) {
+                $this->logger->error('Cannot create storage dir', ['baseDir' => $baseDir]);
                 throw new RuntimeException('Cannot create storage dir');
             }
+            $this->logger->info('Created storage dir', ['baseDir' => $baseDir]);
         }
         $real = realpath($baseDir);
         if ($real === false) {
+            $this->logger->error('Invalid storage dir (realpath failed)', ['baseDir' => $baseDir]);
             throw new RuntimeException('Invalid storage dir');
         }
         $this->baseDir = $real;
@@ -52,11 +59,24 @@ final class FileSystemUrlRepository implements UrlRepository
         $path = $this->filePath($user, $token, $url);
         $dir  = dirname($path);
         if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            $this->logger->error('Cannot create user dir', [
+                'user' => $user->hash(),
+                'dir'  => $dir,
+            ]);
             throw new RuntimeException('Cannot create user dir');
         }
         if (file_put_contents($path, $url->value(), LOCK_EX) === false) {
+            $this->logger->error('Cannot write url file', [
+                'user'    => $user->hash(),
+                'urlHash' => $url->hash(),
+                'path'    => $path,
+            ]);
             throw new RuntimeException('Cannot write file');
         }
+        $this->logger->info('URL stored', [
+            'user'    => $user->hash(),
+            'urlHash' => $url->hash(),
+        ]);
     }
 
     private function filePath(Username $user, ApiToken $token, Url $url): string
@@ -73,6 +93,11 @@ final class FileSystemUrlRepository implements UrlRepository
         if (is_dir($userDir)) {
             $realUserDir = realpath($userDir);
             if ($realUserDir === false || strncmp($realUserDir, $this->baseDir, strlen($this->baseDir)) !== 0) {
+                $this->logger->warning('Path traversal attempt detected', [
+                    'userDir'     => $userDir,
+                    'realUserDir' => $realUserDir,
+                    'baseDir'     => $this->baseDir,
+                ]);
                 throw new RuntimeException('Path traversal detected');
             }
         }

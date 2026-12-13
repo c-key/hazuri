@@ -3,58 +3,78 @@ declare(strict_types=1);
 
 use App\Application\SaveUrlService;
 use App\Infrastructure\Http\Action\SaveUrlAction;
-use App\Infrastructure\Http\Response;
+use App\Infrastructure\Http\Middleware\ApiTokenAuthMiddleware;
 use App\Infrastructure\Persistence\FileSystemUrlRepository;
 use App\Infrastructure\Persistence\FileUserRepository;
 use App\Infrastructure\Security\ApiTokenAuthenticator;
+use League\Route\Router;
+use Monolog\Handler\RotatingFileHandler;
+use Monolog\Logger;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7Server\ServerRequestCreator;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Log\NullLogger;
 
-require dirname(__DIR__) . '/src/autoload.php';
+require dirname(__DIR__) . '/vendor/autoload.php';
+
 $config = require dirname(__DIR__) . '/config/config.php';
 
+// --- Logger (PSR-3) ------------------------------------------------------
+if (class_exists(Logger::class)) {
+    $logDir = $config['storage_dir'] . DIRECTORY_SEPARATOR . 'logs';
+    if (!is_dir($logDir)) {
+        @mkdir($logDir, 0775, true);
+    }
+    $logger = new Logger('app');
+    $logger->pushHandler(new RotatingFileHandler($logDir . DIRECTORY_SEPARATOR . 'app.log', 7));
+} else {
+    $logger = new NullLogger();
+}
+
 // --- Composition Root (Hexagonal Wiring) ---------------------------------
-$repository    = new FileSystemUrlRepository($config['storage_dir']);
+$repository    = new FileSystemUrlRepository($config['storage_dir'], $logger);
 $service       = new SaveUrlService($repository);
 $action        = new SaveUrlAction($service);
 $userRepo      = new FileUserRepository($config['storage_dir']);
 $authenticator = new ApiTokenAuthenticator($userRepo);
+$authMiddleware = new ApiTokenAuthMiddleware($authenticator);
 
-// --- Request lesen --------------------------------------------------------
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$uri    = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
-$uri    = '/' . trim($uri, '/');
+// --- PSR-7 ServerRequest aus Globals -------------------------------------
+$psr17  = new Psr17Factory();
+$creator = new ServerRequestCreator($psr17, $psr17, $psr17, $psr17);
+$request = $creator->fromGlobals();
 
-$headers = function_exists('getallheaders') ? getallheaders() : [];
-if (!$headers) {
-    foreach ($_SERVER as $k => $v) {
-        if (strncmp($k, 'HTTP_', 5) === 0) {
-            $name = str_replace('_', '-', substr($k, 5));
-            $headers[$name] = $v;
+// --- Routing (league/route, PSR-15) --------------------------------------
+$router = new Router();
+$router->map('POST', '/users/{username}/urls', $action)
+       ->middleware($authMiddleware);
+
+try {
+    $response = $router->dispatch($request);
+} catch (\League\Route\Http\Exception\NotFoundException) {
+    $response = $psr17->createResponse(404)
+        ->withHeader('Content-Type', 'application/json')
+        ->withBody($psr17->createStream(json_encode(['error' => 'Not found'])));
+} catch (\League\Route\Http\Exception\MethodNotAllowedException) {
+    $response = $psr17->createResponse(405)
+        ->withHeader('Content-Type', 'application/json')
+        ->withBody($psr17->createStream(json_encode(['error' => 'Method not allowed'])));
+}
+
+// --- Mini-Emitter (keine extra Lib nötig) --------------------------------
+emit($response);
+
+function emit(ResponseInterface $response): void
+{
+    http_response_code($response->getStatusCode());
+    foreach ($response->getHeaders() as $name => $values) {
+        foreach ($values as $value) {
+            header(sprintf('%s: %s', $name, $value), false);
         }
     }
-}
-
-// --- Routing: POST /users/{username}/urls --------------------------------
-// Auth ist pro Benutzer: zuerst Username aus der Route extrahieren,
-// dann gegen den hinterlegten Token dieses Benutzers prüfen.
-if ($method === 'POST'
-    && preg_match('#^/users/([^/]+)/urls$#', $uri, $m) === 1
-) {
-    $routeUsername = rawurldecode($m[1]);
-
-    $token = $authenticator->authenticate($headers, $routeUsername);
-    if ($token === null) {
-        Response::json(401, ['error' => 'Unauthorized']);
-        return;
+    $body = $response->getBody();
+    if ($body->isSeekable()) {
+        $body->rewind();
     }
-
-    $raw  = file_get_contents('php://input') ?: '';
-    $body = json_decode($raw, true);
-    if (!is_array($body)) {
-        Response::json(400, ['error' => 'Invalid JSON body']);
-        return;
-    }
-    $action->handle($routeUsername, $token, $body);
-    return;
+    echo $body->getContents();
 }
-
-Response::json(404, ['error' => 'Not found']);
