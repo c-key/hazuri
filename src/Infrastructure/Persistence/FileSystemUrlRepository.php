@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Config\AppConfig;
 use App\Domain\Model\ApiToken;
 use App\Domain\Model\Url;
 use App\Domain\Model\Username;
@@ -26,15 +27,14 @@ use RuntimeException;
  */
 final class FileSystemUrlRepository implements UrlRepository
 {
-    private const SEPARATOR    = '_';
-    private const URLS_SUBDIR  = 'urls';
-
     private string $baseDir;
     private LoggerInterface $logger;
+    private AppConfig $config;
 
-    public function __construct(string $baseDir, ?LoggerInterface $logger = null)
+    public function __construct(string $baseDir, ?LoggerInterface $logger = null, ?AppConfig $config = null)
     {
         $this->logger = $logger ?? new NullLogger();
+        $this->config = $config ?? new AppConfig($baseDir);
         if (!is_dir($baseDir)) {
             if (!mkdir($baseDir, 0775, true) && !is_dir($baseDir)) {
                 $this->logger->error('Cannot create storage dir', ['baseDir' => $baseDir]);
@@ -84,10 +84,11 @@ final class FileSystemUrlRepository implements UrlRepository
     {
         // Username/Token/URL werden ausschließlich als Hex-Hash verwendet ->
         // keine Sonderzeichen, keine Pfad-Injection auf Dateisystemebene.
-        $userDirName = $user->hash() . self::SEPARATOR . $token->hash();
+        // Der `urls`-Unterordner-Name wird von {@see AppConfig} geliefert.
+        $userDirName = $this->config->userDirName($user->hash(), $token->hash());
         $candidate   = $this->baseDir . DIRECTORY_SEPARATOR
                      . $userDirName . DIRECTORY_SEPARATOR
-                     . self::URLS_SUBDIR . DIRECTORY_SEPARATOR
+                     . $this->config->urlsSubdir() . DIRECTORY_SEPARATOR
                      . $url->hash();
 
         // Defense-in-depth: Verzeichnis muss innerhalb baseDir liegen.

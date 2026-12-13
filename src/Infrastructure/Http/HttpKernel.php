@@ -21,10 +21,10 @@ use Psr\Http\Message\ServerRequestInterface;
 final class HttpKernel
 {
     public function __construct(
-        private readonly Psr17Factory $psr17,
+        private readonly Psr17Factory         $psr17,
         private readonly ServerRequestCreator $requestCreator,
-        private readonly Router $router,
-        private readonly SapiEmitter $emitter,
+        private readonly Router               $router,
+        private readonly ResponseSender       $responseSender,
     ) {
     }
 
@@ -35,7 +35,7 @@ final class HttpKernel
     {
         $request  = $this->requestCreator->fromGlobals();
         $response = $this->dispatch($request);
-        $this->emitter->emit($response);
+        $this->responseSender->send($response);
     }
 
     private function dispatch(ServerRequestInterface $request): ResponseInterface

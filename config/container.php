@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use App\Application\ImportUrlsService;
 use App\Application\SaveUrlService;
+use App\Application\UrlFileCollector;
 use App\Config\AppConfig;
 use App\Domain\Port\UrlRepository;
 use App\Domain\Port\UrlStore;
@@ -79,7 +80,8 @@ return [
     UrlRepository::class => factory(static fn (ContainerInterface $c): UrlRepository
         => new FileSystemUrlRepository(
             $c->get(AppConfig::class)->storageDir(),
-            $c->get(LoggerInterface::class)
+            $c->get(LoggerInterface::class),
+            $c->get(AppConfig::class)
         )),
 
     UserRepository::class => factory(static fn (ContainerInterface $c): UserRepository
@@ -88,7 +90,10 @@ return [
     UrlStore::class => factory(static fn (ContainerInterface $c): UrlStore
         => new SqliteUrlStore(
             $c->get(AppConfig::class)->storageDir(),
-            $c->get(LoggerInterface::class)
+            $c->get(LoggerInterface::class),
+            null,
+            null,
+            $c->get(AppConfig::class)
         )),
 
     ApiTokenAuthenticator::class    => autowire(),
@@ -99,7 +104,12 @@ return [
         => new ImportUrlsService(
             $c->get(AppConfig::class)->storageDir(),
             $c->get(UrlStore::class),
-            $c->get(LoggerInterface::class)
+            $c->get(LoggerInterface::class),
+            new UrlFileCollector(
+                $c->get(AppConfig::class)->storageDir(),
+                $c->get(LoggerInterface::class),
+                $c->get(AppConfig::class)
+            )
         )),
     ImportUrlsAction::class         => autowire(),
 

@@ -11,11 +11,11 @@ use Psr\Http\Message\ResponseInterface;
  *
  * Bewusst schlank gehalten (KISS) – keine zusätzliche Emitter-Library.
  *
- * todo: emitter besser bennenen
+ * todo: responseSender besser bennenen
  */
-final class SapiEmitter
+final class ResponseSender
 {
-    public function emit(ResponseInterface $response): void
+    public function send(ResponseInterface $response): void
     {
         http_response_code($response->getStatusCode());
         foreach ($response->getHeaders() as $name => $values) {

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Config\AppConfig;
 use App\Domain\Model\ApiToken;
 use App\Domain\Model\Url;
 use App\Domain\Model\Username;
@@ -29,12 +30,9 @@ use RuntimeException;
  */
 final class SqliteUrlStore implements UrlStore
 {
-    /** Dateiname der pro-User SQLite-DB innerhalb des User-Verzeichnisses. */
-    private const DB_FILENAME = 'db.sqlite';
-
     /** @var array<string, PDO> Cache: "<userHash>_<tokenHash>" => PDO */
     private array $pdos = [];
-    private string $baseDir;
+    private AppConfig $config;
     private LoggerInterface $logger;
     private SqliteSchemaInitializer $schemaInitializer;
     private UrlProcessor $urlProcessor;
@@ -45,14 +43,17 @@ final class SqliteUrlStore implements UrlStore
      *                        Die SQLite-DB wird direkt in diesem Ordner
      *                        angelegt: `<baseDir>/<userhash>_<tokenhash>/db.sqlite`
      *                        (auf gleicher Ebene wie der `urls/`-Unterordner).
+     *                        Der konkrete DB-Pfad wird von {@see AppConfig}
+     *                        geliefert.
      */
     public function __construct(
         string $baseDir,
         ?LoggerInterface $logger = null,
         ?SqliteSchemaInitializer $schemaInitializer = null,
-        ?UrlProcessor $urlProcessor = null
+        ?UrlProcessor $urlProcessor = null,
+        ?AppConfig $config = null
     ) {
-        $this->baseDir           = rtrim($baseDir, DIRECTORY_SEPARATOR . '/');
+        $this->config            = $config ?? new AppConfig($baseDir);
         $this->logger            = $logger ?? new NullLogger();
         $this->schemaInitializer = $schemaInitializer ?? new SqliteSchemaInitializer();
         $this->urlProcessor      = $urlProcessor ?? new UrlProcessor();
@@ -115,13 +116,13 @@ final class SqliteUrlStore implements UrlStore
             return $this->pdos[$cacheKey];
         }
 
-        $userDir = $this->baseDir . DIRECTORY_SEPARATOR . $userHash . '_' . $tokenHash;
+        $userDir = $this->config->userDir($userHash, $tokenHash);
         if (!is_dir($userDir) && !@mkdir($userDir, 0775, true) && !is_dir($userDir)) {
             $this->logger->error('Cannot create user dir', ['dir' => $userDir]);
             throw new RuntimeException('Cannot create user dir');
         }
 
-        $databasePath = $userDir . DIRECTORY_SEPARATOR . self::DB_FILENAME;
+        $databasePath = $this->config->dbPath($userHash, $tokenHash);
 
         try {
             $pdo = new PDO('sqlite:' . $databasePath, null, null, [

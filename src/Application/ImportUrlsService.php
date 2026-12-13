@@ -32,39 +32,37 @@ use Psr\Log\NullLogger;
  *
  * Rückgabewert liefert Import-Statistik.
  *
- * TODO: url file processor um die Dateien zusammen zu sammeln
+ * Das reine Zusammensammeln der zu importierenden Dateien ist in den
+ * {@see UrlFileCollector} ausgelagert, der die Dateien aller User **lazy**
+ * als Iterator von {@see UrlFile} liefert. Dieser Service konzentriert sich
+ * auf die Verarbeitung einer einzelnen Datei (Rename-Handshake, Lesen,
+ * Persistieren) sowie das Einhalten von `max_execution_time`.
  *
  */
 final class ImportUrlsService
 {
-    /** Hex-Länge eines sha256-Hashs. */
-    private const HASH_LEN = 64;
-
     /** Sicherheitsmarge in Sekunden vor `max_execution_time`. */
     private const TIME_SAFETY_MARGIN = 2.0;
 
     /** Endung für Dateien, die aktuell verarbeitet werden. */
-    private const EXT_PROCESSING = '.processing';
+    private const EXT_PROCESSING = UrlFileCollector::EXT_PROCESSING;
 
     /** Endung für Dateien, deren Import erfolgreich abgeschlossen wurde. */
-    private const EXT_DONE = '.done';
+    private const EXT_DONE = UrlFileCollector::EXT_DONE;
 
-    /**
-     * Maximales Alter (in Sekunden) einer `.processing`-Datei, bevor sie
-     * als verwaist gilt und die Endung entfernt wird, damit die Datei im
-     * nächsten Lauf erneut verarbeitet werden kann. Aktuell: 3 Tage.
-     */
-    private const PROCESSING_STALE_SECONDS = 3 * 24 * 60 * 60;
-
-    private string $baseDir;
     private UrlStore $store;
     private LoggerInterface $logger;
+    private UrlFileCollector $collector;
 
-    public function __construct(string $baseDir, UrlStore $store, ?LoggerInterface $logger = null)
-    {
-        $this->baseDir = rtrim($baseDir, DIRECTORY_SEPARATOR . '/');
-        $this->store   = $store;
-        $this->logger  = $logger ?? new NullLogger();
+    public function __construct(
+        string $baseDir,
+        UrlStore $store,
+        ?LoggerInterface $logger = null,
+        ?UrlFileCollector $collector = null
+    ) {
+        $this->store     = $store;
+        $this->logger    = $logger ?? new NullLogger();
+        $this->collector = $collector ?? new UrlFileCollector($baseDir, $this->logger);
     }
 
     /**
@@ -74,46 +72,24 @@ final class ImportUrlsService
     {
         $stats = new ImportStats();
 
-        if (!is_dir($this->baseDir)) {
-            return $stats->toArray();
-        }
-
-        $entries = @scandir($this->baseDir);
-        if ($entries === false) {
-            return $stats->toArray();
-        }
-
-        $deadline = $this->computeDeadline();
+        $deadline  = $this->computeDeadline();
         $startedAt = microtime(true);
 
-        foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..') {
-                continue;
-            }
-            // Erwartet: <userhash>_<tokenhash> (64 + 1 + 64 = 129 Zeichen)
-            if (strlen($entry) !== self::HASH_LEN * 2 + 1 || $entry[self::HASH_LEN] !== '_') {
-                continue;
-            }
-            $userDir = $this->baseDir . DIRECTORY_SEPARATOR . $entry;
-            if (!is_dir($userDir)) {
-                continue;
-            }
-
-            $userHash  = substr($entry, 0, self::HASH_LEN);
-            $tokenHash = substr($entry, self::HASH_LEN + 1);
-
-            $stats->incUsers();
-
+        // Der Collector liefert die zu importierenden Dateien aller User
+        // lazy als Iterator — so kann bei Erreichen der Deadline jederzeit
+        // sauber abgebrochen werden, ohne alle Dateien vorab zu sammeln.
+        foreach ($this->collector as $urlFile) {
             if ($this->deadlineReached($deadline)) {
                 $stats->markMaxExecutionTime();
                 break;
             }
 
-            $this->importUserDir($userDir, $userHash, $tokenHash, $stats, $deadline);
+            $this->importFile($urlFile, $stats);
+        }
 
-            if ($stats->maxExecutionTime()) {
-                break;
-            }
+        // Anzahl der (bis zum evtl. Abbruch) durchlaufenen User übernehmen.
+        for ($i = 0, $n = $this->collector->users(); $i < $n; $i++) {
+            $stats->incUsers();
         }
 
         $this->logger->info('Import finished', [
@@ -124,103 +100,66 @@ final class ImportUrlsService
         return $stats->toArray();
     }
 
-    private function importUserDir(
-        string $userDir,
-        string $userHash,
-        string $tokenHash,
-        ImportStats $stats,
-        ?float $deadline
-    ): void {
-        // URLs liegen im Unterordner `urls/` (siehe FileSystemUrlRepository).
-        $urlsDir = $userDir . DIRECTORY_SEPARATOR . 'urls';
-        if (!is_dir($urlsDir)) {
+    /**
+     * Verarbeitet eine einzelne, vom {@see UrlFileCollector} gelieferte Datei
+     * über den zweiphasigen Rename-Handshake (`.processing` -> `.done`).
+     */
+    private function importFile(UrlFile $urlFile, ImportStats $stats): void
+    {
+        $path      = $urlFile->path();
+        $userHash  = $urlFile->userHash();
+        $tokenHash = $urlFile->tokenHash();
+
+        // Phase 1: Datei als `in Bearbeitung` markieren.
+        $processingPath = $path . self::EXT_PROCESSING;
+        if (!@rename($path, $processingPath)) {
+            $stats->incFailed();
+            $this->logger->warning('Cannot mark url file as processing', ['path' => $path]);
             return;
         }
-        $files = @scandir($urlsDir);
-        if ($files === false) {
+
+        $raw = @file_get_contents($processingPath);
+        if ($raw === false) {
+            $stats->incFailed();
+            $this->logger->warning('Cannot read url file', ['path' => $processingPath]);
             return;
         }
 
-        foreach ($files as $file) {
-            if ($file === '.' || $file === '..') {
-                continue;
-            }
+        try {
+            $url = new Url($raw);
+        } catch (InvalidArgumentException $e) {
+            $stats->incFailed();
+            $this->logger->warning('Invalid url in file', [
+                'path'  => $processingPath,
+                'error' => $e->getMessage(),
+            ]);
+            return;
+        }
 
-            if ($this->deadlineReached($deadline)) {
-                $stats->markMaxExecutionTime();
-                return;
-            }
+        try {
+            $inserted = $this->store->storeByHash($userHash, $tokenHash, $url);
+        } catch (\Throwable $e) {
+            $stats->incFailed();
+            $this->logger->error('Cannot store url', [
+                'path'  => $processingPath,
+                'error' => $e->getMessage(),
+            ]);
+            return;
+        }
 
-            $path = $urlsDir . DIRECTORY_SEPARATOR . $file;
-            if (!is_file($path)) {
-                continue;
-            }
+        if ($inserted) {
+            $stats->incImported();
+        } else {
+            $stats->incSkipped();
+        }
 
-            // Bereits abgeschlossene Dateien niemals erneut verarbeiten.
-            if ($this->hasExt($file, self::EXT_DONE)) {
-                continue;
-            }
-            // Dateien, die als `in Arbeit` markiert sind, ebenfalls überspringen
-            // (paralleler Import oder Rest aus früherem Lauf). Ausnahme:
-            // ist die Datei älter als PROCESSING_STALE_SECONDS, gilt sie
-            // als verwaist -> `.processing`-Endung entfernen, damit sie im
-            // nächsten Lauf erneut verarbeitet werden kann.
-            if ($this->hasExt($file, self::EXT_PROCESSING)) {
-                $this->recoverStaleProcessing($path);
-                continue;
-            }
-
-            // Phase 1: Datei als `in Bearbeitung` markieren.
-            $processingPath = $path . self::EXT_PROCESSING;
-            if (!@rename($path, $processingPath)) {
-                $stats->incFailed();
-                $this->logger->warning('Cannot mark url file as processing', ['path' => $path]);
-                continue;
-            }
-
-            $raw = @file_get_contents($processingPath);
-            if ($raw === false) {
-                $stats->incFailed();
-                $this->logger->warning('Cannot read url file', ['path' => $processingPath]);
-                continue;
-            }
-
-            try {
-                $url = new Url($raw);
-            } catch (InvalidArgumentException $e) {
-                $stats->incFailed();
-                $this->logger->warning('Invalid url in file', [
-                    'path'  => $processingPath,
-                    'error' => $e->getMessage(),
-                ]);
-                continue;
-            }
-
-            try {
-                $inserted = $this->store->storeByHash($userHash, $tokenHash, $url);
-            } catch (\Throwable $e) {
-                $stats->incFailed();
-                $this->logger->error('Cannot store url', [
-                    'path'  => $processingPath,
-                    'error' => $e->getMessage(),
-                ]);
-                continue;
-            }
-
-            if ($inserted) {
-                $stats->incImported();
-            } else {
-                $stats->incSkipped();
-            }
-
-            // Phase 2: Nach erfolgreicher Übertragung (neu ODER bereits vorhanden)
-            // Datei als abgeschlossen markieren, damit sie nicht erneut verarbeitet wird.
-            $donePath = $path . self::EXT_DONE;
-            if (!@rename($processingPath, $donePath)) {
-                $this->logger->warning('Cannot mark url file as done after import', [
-                    'path' => $processingPath,
-                ]);
-            }
+        // Phase 2: Nach erfolgreicher Übertragung (neu ODER bereits vorhanden)
+        // Datei als abgeschlossen markieren, damit sie nicht erneut verarbeitet wird.
+        $donePath = $path . self::EXT_DONE;
+        if (!@rename($processingPath, $donePath)) {
+            $this->logger->warning('Cannot mark url file as done after import', [
+                'path' => $processingPath,
+            ]);
         }
     }
 
@@ -249,45 +188,5 @@ final class ImportUrlsService
     private function deadlineReached(?float $deadline): bool
     {
         return $deadline !== null && microtime(true) >= $deadline;
-    }
-
-    /**
-     * Prüft, ob ein Dateiname mit einer bestimmten Endung endet.
-     */
-    private function hasExt(string $file, string $ext): bool
-    {
-        return substr($file, -strlen($ext)) === $ext;
-    }
-
-    /**
-     * Entfernt die `.processing`-Endung, wenn die Datei seit mehr als
-     * {@see self::PROCESSING_STALE_SECONDS} Sekunden nicht mehr modifiziert
-     * wurde (verwaistes Ergebnis eines abgebrochenen Laufs).
-     */
-    private function recoverStaleProcessing(string $processingPath): void
-    {
-        $mtime = @filemtime($processingPath);
-        if ($mtime === false) {
-            return;
-        }
-        if ((time() - $mtime) < self::PROCESSING_STALE_SECONDS) {
-            return;
-        }
-
-        // Ursprünglichen Pfad ohne `.processing`-Suffix wiederherstellen.
-        $originalPath = substr($processingPath, 0, -strlen(self::EXT_PROCESSING));
-        if ($originalPath === '' || file_exists($originalPath)) {
-            // Kollision: Original existiert bereits -> nicht überschreiben.
-            return;
-        }
-        if (!@rename($processingPath, $originalPath)) {
-            $this->logger->warning('Cannot recover stale processing file', [
-                'path' => $processingPath,
-            ]);
-            return;
-        }
-        $this->logger->info('Recovered stale processing file', [
-            'path' => $originalPath,
-        ]);
     }
 }
