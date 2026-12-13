@@ -84,6 +84,16 @@ final class SaveUrlActionTest extends TestCase
         self::assertSame('Already exists', json_decode((string)$response->getBody(), true)['status']);
     }
 
+    public function testRejectsFileSchemeWithoutWriting(): void
+    {
+        $response = $this->action()->handle(
+            $this->request(['url' => ' FiLe:///tmp/example '], new ApiToken('tok'))
+        );
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('Unsupported URI scheme', json_decode((string) $response->getBody(), true)['error']);
+        self::assertSame([], glob($this->baseDir . '/*'));
+    }
+
     public function testReturns400OnInvalidUrl(): void
     {
         $response = $this->action()->handle(

@@ -40,9 +40,16 @@ final class SaveUrlAction implements RequestHandlerInterface
             return $this->json(400, ['error' => 'Invalid JSON body']);
         }
 
+        $input = $body['url'] ?? null;
+        if (!is_string($input)) {
+            return $this->json(400, ['error' => 'Invalid URL']);
+        }
+        if (($error = Url::validate($input)) !== null) {
+            return $this->json(400, ['error' => $error->value]);
+        }
         try {
             $username = new Username($rawUsername);
-            $url      = new Url((string)($body['url'] ?? ''));
+            $url = new Url($input);
         } catch (InvalidArgumentException $e) {
             return $this->json(400, ['error' => $e->getMessage()]);
         }
