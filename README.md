@@ -43,3 +43,9 @@ Its core principles are:
 - **URI-scheme agnostic** — `https:`, `mailto:`, `tel:` and other schemes
   are treated as first-class entries.
 - **Portable by design** — moving or backing up Hazuri should remain simple.
+
+## Current implementation
+
+The PHP application currently accepts URLs that pass PHP URL validation.
+See the [development documentation](docs/development.md) for setup, API
+endpoints, storage, and tests.

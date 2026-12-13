@@ -2,3 +2,6 @@
 /composer.lock
 /.phpunit.cache/
 /.phpunit.result.cache
+/.junie/
+/storage/logs/*.log
+/var/
