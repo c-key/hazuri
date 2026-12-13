@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Domain\Port\UserRepository;
+
 /**
  * Adapter: User-/Token-Verwaltung auf dem Dateisystem.
  *
@@ -18,7 +20,7 @@ namespace App\Infrastructure\Persistence;
  * Verzeichnis existiert. Das Anlegen/Entfernen erfolgt manuell durch
  * den Betreiber (z.B. via mkdir).
  */
-final class FileUserRepository
+final class FileUserRepository implements UserRepository
 {
     private const SEPARATOR = '_';
     private const HASH_ALGO = 'sha256';

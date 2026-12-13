@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Security;
 
 use App\Domain\Model\ApiToken;
-use App\Infrastructure\Persistence\FileUserRepository;
+use App\Domain\Port\UserRepository;
 use InvalidArgumentException;
 
 /**
@@ -23,7 +23,7 @@ use InvalidArgumentException;
  */
 final class ApiTokenAuthenticator
 {
-    public function __construct(private FileUserRepository $users) {}
+    public function __construct(private UserRepository $users) {}
 
     /**
      * Authentifiziert den Request für den gegebenen Username.
