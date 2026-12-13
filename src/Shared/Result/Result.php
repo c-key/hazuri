@@ -34,6 +34,35 @@ final readonly class Result
         return $this->value !== null;
     }
 
+    public function isFailure(): bool
+    {
+        return $this->error !== null;
+    }
+
+    /** @return array{success: bool} */
+    public function __debugInfo(): array
+    {
+        return ['success' => $this->isSuccess()];
+    }
+
+    public function __serialize(): array
+    {
+        throw new \LogicException('Serialize an explicit response, not a Result');
+    }
+
+    public function __unserialize(array $data): void
+    {
+        throw new \LogicException('Results must be created by their factories');
+    }
+
+    /** @template F of object
+     *  @param callable(E): F $transform
+     *  @return self<T, F> */
+    public function mapError(callable $transform): self
+    {
+        return $this->error === null ? $this : self::failure($transform($this->error));
+    }
+
     /** @template R
      *  @param callable(T): R $success
      *  @param callable(E): R $failure
