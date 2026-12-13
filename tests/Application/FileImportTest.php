@@ -57,12 +57,12 @@ final class FileImportTest extends TestCase
         self::assertFalse($this->submit());
         rename($this->file . '.processing', $this->file);
         $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
-        self::assertSame(1, $import->import()['imported']);
+        self::assertSame(1, $import->import()->imported());
         self::assertSame($this->url->value(), file_get_contents($this->file . '.done'));
         self::assertFalse($this->submit());
-        self::assertSame(0, $import->import()['imported']);
+        self::assertSame(0, $import->import()->imported());
         rename($this->file . '.done', $this->file);
-        self::assertSame(1, $import->import()['skipped']);
+        self::assertSame(1, $import->import()->skipped());
         $db = new PDO('sqlite:' . $this->dir . '/db.sqlite');
         self::assertSame(1, (int) $db->query('SELECT COUNT(*) FROM user_urls')->fetchColumn());
     }
@@ -72,7 +72,7 @@ final class FileImportTest extends TestCase
         mkdir($this->dir . '/db.sqlite', 0700, true);
         self::assertTrue($this->submit());
         $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
-        self::assertSame(1, $import->import()['failed']);
+        self::assertSame(1, $import->import()->failed());
         self::assertSame($this->url->value(), file_get_contents($this->file . '.processing'));
         self::assertFileDoesNotExist($this->file . '.done');
     }
@@ -84,7 +84,7 @@ final class FileImportTest extends TestCase
         (new \App\Infrastructure\Persistence\SqliteSchemaInitializer())->initialize($db);
         $db->exec("CREATE TRIGGER reject_link BEFORE INSERT ON user_urls BEGIN SELECT RAISE(ABORT, 'test'); END");
         $import = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
-        self::assertSame(1, $import->import()['failed']);
+        self::assertSame(1, $import->import()->failed());
         self::assertSame(0, (int) $db->query('SELECT COUNT(*) FROM urls')->fetchColumn());
         self::assertFileExists($this->file . '.processing');
     }

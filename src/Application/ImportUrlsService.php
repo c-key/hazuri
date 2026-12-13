@@ -66,9 +66,9 @@ final class ImportUrlsService
     }
 
     /**
-     * @return array{imported:int, skipped:int, failed:int, users:int, max_execution_time:bool}
+     * @return ImportStats
      */
-    public function import(int $budgetSeconds = 20): array
+    public function import(int $budgetSeconds = 20): ImportStats
     {
         if ($budgetSeconds < 1) {
             throw new InvalidArgumentException('Positive import budget required');
@@ -100,7 +100,7 @@ final class ImportUrlsService
             'duration' => round(microtime(true) - $startedAt, 3),
         ]);
 
-        return $stats->toArray();
+        return $stats;
     }
 
     /**

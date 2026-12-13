@@ -90,9 +90,7 @@ final class BootstrapTest extends TestCase
         self::assertFalse($container->has('config.log_dir'));
     }
 
-    /**
-     * @dataProvider bindingsProvider
-     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('bindingsProvider')]
     public function testContainerBindingResolves(string $id, string $expectedType): void
     {
         $container = (new Bootstrap($this->projectDir))->buildContainer();

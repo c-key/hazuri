@@ -27,8 +27,8 @@ try {
         exit($busy ? 75 : 1);
     }
     $stats = $container->get(ImportUrlsService::class)->import(20);
-    echo json_encode($stats, JSON_THROW_ON_ERROR), PHP_EOL;
-    exit($stats['failed'] > 0 ? 1 : 0);
+    echo json_encode($stats->toArray(), JSON_THROW_ON_ERROR), PHP_EOL;
+    exit($stats->failed() > 0 ? 1 : 0);
 } catch (Throwable) {
     fwrite(STDERR, "Import failed; check configuration and logs.\n");
     exit(1);
