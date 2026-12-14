@@ -7,6 +7,22 @@ use PHPUnit\Framework\TestCase;
 
 final class ResultTest extends TestCase
 {
+    public function testFoldInvokesOnlyTheSelectedCallbackOnce(): void
+    {
+        $value = new \stdClass();
+        $calls = [];
+        $selected = static function (object $payload) use (&$calls): void {
+            $calls[] = $payload;
+        };
+        $unexpected = static fn() => self::fail('Unexpected callback');
+
+        Result::success($value)->fold($selected, $unexpected);
+        self::assertSame([$value], $calls);
+        $error = new \RuntimeException();
+        Result::failure($error)->fold($unexpected, $selected);
+        self::assertSame([$value, $error], $calls);
+    }
+
     public function testComposition(): void
     {
         $first = Result::success(new \ArrayObject());

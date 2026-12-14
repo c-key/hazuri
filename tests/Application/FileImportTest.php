@@ -87,6 +87,33 @@ final class FileImportTest extends TestCase
         self::assertFileExists($this->dir . '/.pending-test');
     }
 
+    public function testInvalidInputNeverReachesStore(): void
+    {
+        self::assertTrue($this->submit());
+        file_put_contents($this->file, 'file:///tmp/example');
+        $store = $this->createMock(\App\Domain\Port\UrlStore::class);
+        $store->expects(self::never())->method('store');
+        $store->expects(self::never())->method('storeByHash');
+
+        $stats = (new ImportUrlsService($this->base, $store))->import();
+        self::assertSame(1, $stats->failed());
+        self::assertFileExists($this->file . '.processing');
+        self::assertFileDoesNotExist($this->file . '.done');
+    }
+
+    public function testDuplicateIsSubmittedOnlyOnceAcrossTwoImports(): void
+    {
+        self::assertTrue($this->submit());
+        $store = $this->createMock(\App\Domain\Port\UrlStore::class);
+        $store->expects(self::once())->method('storeByHash')
+            ->with($this->user->hash(), $this->token->hash(), $this->url)
+            ->willReturn(false);
+        $import = new ImportUrlsService($this->base, $store);
+        self::assertSame(1, $import->import()->skipped());
+        self::assertFileExists($this->file . '.done');
+        self::assertSame(0, $import->import()->skipped());
+    }
+
     public function testUnavailableDatabasePreservesFile(): void
     {
         mkdir($this->dir . '/db.sqlite', 0700, true);

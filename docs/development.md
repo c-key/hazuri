@@ -304,6 +304,8 @@ Die Tests liegen unter `tests/` und kombinieren bewusst zwei Stile:
   - `tests/Infrastructure/Http/Action/SaveUrlActionTest.php` – PSR-15-Handler:
     201 (Created), 409 (Already exists), 400 (Invalid URL/Username/JSON),
     401 (fehlendes `apiToken`-Attribut).
+**Projektregel:** Bei neuen und geänderten Features projektweit beide Teststile berücksichtigen. Classic prüft beobachtbare Ergebnisse und Zustände. London prüft an Ports und Callbacks relevante Interaktionen, etwa dass bei ungültigen Daten kein Schreibzugriff erfolgt. Keine künstlichen Abhängigkeiten für reine Wertobjekte und keine doppelten Tests derselben Aussage. Tests mit echtem Dateisystem oder SQLite bleiben Integrationstests, auch wenn sie zusätzlich Interaktionen prüfen.
+
 - **London-Style Tests (mockist / interaction-based)** – mocken die
   Hexagonal-Ports und verifizieren die Interaktionen.
   - `tests/Application/SaveUrlServiceLondonTest.php` – mockt `UrlRepository`;
