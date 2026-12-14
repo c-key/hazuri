@@ -18,6 +18,15 @@ use PHPUnit\Framework\TestCase;
  */
 final class ApiTokenAuthenticatorLondonTest extends TestCase
 {
+    public function testMalformedCredentialsNeverReachRepository(): void
+    {
+        $users = $this->createMock(\App\Domain\Port\UserRepository::class);
+        $users->expects(self::never())->method('verify');
+        $auth = new ApiTokenAuthenticator($users);
+        self::assertNull($auth->authenticate(['authorization' => 'Bearer not valid'], 'alice'));
+        self::assertNull($auth->authenticate(['authorization' => 'Bearer test'], '..'));
+    }
+
     public function testReturnsApiTokenWhenRepositoryVerifies(): void
     {
         $repo = $this->createMock(UserRepository::class);

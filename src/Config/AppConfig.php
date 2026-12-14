@@ -54,7 +54,14 @@ final class AppConfig
             ? rtrim($logDir, DIRECTORY_SEPARATOR . '/')
             : $storageDir . DIRECTORY_SEPARATOR . 'logs';
 
-        $urlsSubdir = trim($urlsSubdir, DIRECTORY_SEPARATOR . '/');
+        foreach ([$urlsSubdir, $dbFilename] as $name) {
+            if ($name === '' || $name[0] === '.' || strpbrk($name, "/\\\0") !== false) {
+                throw new InvalidArgumentException('Expected a single non-hidden path component');
+            }
+        }
+        if ($urlsSubdir === $dbFilename) {
+            throw new InvalidArgumentException('Conflicting storage paths');
+        }
         if ($urlsSubdir === '') {
             throw new InvalidArgumentException('urls_subdir must not be empty');
         }

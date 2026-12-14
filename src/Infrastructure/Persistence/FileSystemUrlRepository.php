@@ -41,6 +41,9 @@ final class FileSystemUrlRepository implements UrlRepository
     public function exists(Username $user, ApiToken $token, Url $url): bool
     {
         $path = $this->directory($user, $token) . DIRECTORY_SEPARATOR . $url->hash();
+        if (file_exists($path . '.invalid') || is_link($path . '.invalid')) {
+            throw new RuntimeException('Inbox entry needs review');
+        }
         foreach (['', '.processing', '.done'] as $suffix) {
             if (is_link($path . $suffix)) {
                 throw new RuntimeException('Invalid inbox entry');
@@ -76,7 +79,12 @@ final class FileSystemUrlRepository implements UrlRepository
         } finally {
             fclose($lock);
         }
-        $this->logger?->info('URL stored', ['user' => $user->hash(), 'urlHash' => $url->hash()]);
+        // Publishing has already succeeded. Logging must not turn a 201 into a 500.
+        try {
+            $this->logger?->info('URI stored');
+        } catch (\Throwable) {
+            // No retry: the file is already visible to the importer.
+        }
         return \App\Shared\Result\Result::success($url);
     }
 

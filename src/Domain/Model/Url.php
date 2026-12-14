@@ -27,6 +27,18 @@ final readonly class Url
         if (strncasecmp($value, 'file:', 5) === 0) {
             return UrlError::UnsupportedScheme;
         }
+        if (preg_match('/[\x00-\x20\x7f]/', $value)) {
+            return UrlError::InvalidSyntax;
+        }
+        if (preg_match('/^(mailto|tel|urn):/i', $value)) {
+            try {
+                $uri = new \Uri\Rfc3986\Uri($value);
+            } catch (\Uri\InvalidUriException) {
+                return UrlError::InvalidSyntax;
+            }
+            return $uri->getHost() === null && (string) $uri->getPath() !== '' && parse_url($value) !== false
+                ? null : UrlError::InvalidSyntax;
+        }
         return filter_var($value, FILTER_VALIDATE_URL) === false ? UrlError::InvalidSyntax : null;
     }
 

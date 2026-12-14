@@ -11,11 +11,12 @@ if (PHP_SAPI !== 'cli') {
 }
 
 try {
+    umask(0077);
     $root = dirname(__DIR__);
     require $root . '/vendor/autoload.php';
     $container = (new Bootstrap($root))->buildContainer();
     $base = $container->get(AppConfig::class)->storageDir();
-    if (!is_dir($base) || !is_readable($base)) {
+    if (is_link($base) || is_link($base . '/.import.lock') || !is_dir($base) || !is_readable($base)) {
         throw new RuntimeException('Storage unavailable');
     }
     $lock = fopen($base . '/.import.lock', 'c');

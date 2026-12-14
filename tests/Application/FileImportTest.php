@@ -97,8 +97,22 @@ final class FileImportTest extends TestCase
 
         $stats = (new ImportUrlsService($this->base, $store))->import();
         self::assertSame(1, $stats->failed());
-        self::assertFileExists($this->file . '.processing');
+        self::assertFileExists($this->file . '.invalid');
         self::assertFileDoesNotExist($this->file . '.done');
+        self::assertSame(0, (new ImportUrlsService($this->base, $store))->import()->failed());
+    }
+
+    public function testRetryAfterTemporaryFailure(): void
+    {
+        self::assertTrue($this->submit());
+        $store = $this->createMock(\App\Domain\Port\UrlStore::class);
+        $store->expects(self::once())->method('storeByHash')->willThrowException(new \RuntimeException('private'));
+        self::assertSame(1, (new ImportUrlsService($this->base, $store))->import()->failed());
+        touch($this->file . '.processing', time() - 65);
+        $service = new ImportUrlsService($this->base, new SqliteUrlStore($this->base));
+        $count = $service->import()->imported() + $service->import()->imported();
+        self::assertSame(1, $count);
+        self::assertFileExists($this->file . '.done');
     }
 
     public function testDuplicateIsSubmittedOnlyOnceAcrossTwoImports(): void
@@ -122,6 +136,28 @@ final class FileImportTest extends TestCase
         self::assertSame(1, $import->import()->failed());
         self::assertSame($this->url->value(), file_get_contents($this->file . '.processing'));
         self::assertFileDoesNotExist($this->file . '.done');
+    }
+
+    public function testSearchIsScopedPaginatedAndLiteral(): void
+    {
+        $config = new \App\Config\AppConfig($this->base);
+        $search = new \App\Infrastructure\Persistence\Sqlite\Query\SearchUris($config);
+        $store = new SqliteUrlStore($this->base);
+        self::assertSame([], $search->page($this->user, $this->token, '', 1));
+        self::assertFileDoesNotExist($this->dir . '/db.sqlite');
+        for ($i = 1; $i <= 27; ++$i) {
+            $store->store($this->user, $this->token, new Url('https://example.org/' . $i));
+        }
+        self::assertCount(26, $search->page($this->user, $this->token, 'EXAMPLE', 1));
+        self::assertSame(['https://example.org/2', 'https://example.org/1'], $search->page($this->user, $this->token, '', 2));
+        self::assertSame([], $search->page($this->user, $this->token, '%', 1));
+        $other = new ApiToken('other');
+        $path = $config->dbPath($this->user->hash(), $other->hash());
+        mkdir(dirname($path), 0700);
+        // Include committed pages still in the WAL when building the isolation fixture.
+        $db = new PDO('sqlite:' . $this->dir . '/db.sqlite');
+        $db->exec('VACUUM INTO ' . $db->quote($path));
+        self::assertSame([], $search->page($this->user, $other, '', 1));
     }
 
     public function testLinkFailureRollsBackUrl(): void

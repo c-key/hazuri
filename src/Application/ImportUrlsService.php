@@ -9,188 +9,89 @@ use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-/**
- * Application Service / Use Case: durchläuft alle lokal gespeicherten
- * URL-Dateien **aller** Benutzer unter `storage_dir` (Verzeichnisse im
- * Format `<userhash>_<tokenhash>`), überträgt sie in den {@see UrlStore}
- * (pro User eine eigene SQLite-DB) und markiert die Datei nach
- * erfolgreichem Insert mit der Endung `.done`.
- *
- * Ablauf pro Datei (zweiphasiges Rename):
- *  1. Datei wird in `<name>.processing` umbenannt — signalisiert, dass sie
- *     gerade bearbeitet wird und beim parallelen/erneuten Lauf nicht
- *     nochmals aufgegriffen werden soll.
- *  2. Nach erfolgreichem Insert (bzw. bereits vorhandenem Datensatz) wird
- *     sie in `<name>.done` umbenannt und beim nächsten Import ignoriert.
- *
- * Dateien mit `.done`-Endung werden übersprungen, Dateien mit
- * `.processing`-Endung ebenfalls (könnten aktuell noch in Arbeit sein).
- *
- * `max_execution_time` (php.ini) wird beachtet: bricht der Job kurz vor
- * dem Limit sauber ab (Sicherheitsmarge), damit angefangene Dateien
- * konsistent bleiben. Ein erneuter Aufruf setzt den Import fort.
- *
- * Rückgabewert liefert Import-Statistik.
- *
- * Das reine Zusammensammeln der zu importierenden Dateien ist in den
- * {@see UrlFileCollector} ausgelagert, der die Dateien aller User **lazy**
- * als Iterator von {@see UrlFile} liefert. Dieser Service konzentriert sich
- * auf die Verarbeitung einer einzelnen Datei (Rename-Handshake, Lesen,
- * Persistieren) sowie das Einhalten von `max_execution_time`.
- *
- */
-final class ImportUrlsService
+/** Single writer: the CLI holds .import.lock throughout the scan. */
+final readonly class ImportUrlsService
 {
-    /** Sicherheitsmarge in Sekunden vor `max_execution_time`. */
-    private const TIME_SAFETY_MARGIN = 2.0;
-
-    /** Endung für Dateien, die aktuell verarbeitet werden. */
-    private const EXT_PROCESSING = UrlFileCollector::EXT_PROCESSING;
-
-    /** Endung für Dateien, deren Import erfolgreich abgeschlossen wurde. */
-    private const EXT_DONE = UrlFileCollector::EXT_DONE;
-
-    private UrlStore $store;
     private LoggerInterface $logger;
     private UrlFileCollector $collector;
 
-    public function __construct(
-        string $baseDir,
-        UrlStore $store,
-        ?LoggerInterface $logger = null,
-        ?UrlFileCollector $collector = null
-    ) {
-        $this->store     = $store;
-        $this->logger    = $logger ?? new NullLogger();
+    public function __construct(string $baseDir, private UrlStore $store, ?LoggerInterface $logger = null, ?UrlFileCollector $collector = null)
+    {
+        $this->logger = $logger ?? new NullLogger();
         $this->collector = $collector ?? new UrlFileCollector($baseDir, $this->logger);
     }
 
-    /**
-     * @return ImportStats
-     */
     public function import(int $budgetSeconds = 20): ImportStats
     {
         if ($budgetSeconds < 1) {
             throw new InvalidArgumentException('Positive import budget required');
         }
         $stats = new ImportStats();
-
-        $deadline = min(microtime(true) + $budgetSeconds, $this->computeDeadline() ?? INF);
-        $startedAt = microtime(true);
-
-        // Der Collector liefert die zu importierenden Dateien aller User
-        // lazy als Iterator — so kann bei Erreichen der Deadline jederzeit
-        // sauber abgebrochen werden, ohne alle Dateien vorab zu sammeln.
-        foreach ($this->collector as $urlFile) {
-            if ($this->deadlineReached($deadline)) {
+        $max = (int) ini_get('max_execution_time');
+        $started = microtime(true);
+        $deadline = $started + min($budgetSeconds, $max > 0 ? max($max / 2, $max - 2) : INF);
+        foreach ($this->collector->scan($deadline) as $file) {
+            if (microtime(true) >= $deadline) {
                 $stats->markMaxExecutionTime();
                 break;
             }
-
-            $this->importFile($urlFile, $stats);
+            $this->importFile($file, $stats);
         }
-
-        // Anzahl der (bis zum evtl. Abbruch) durchlaufenen User übernehmen.
-        for ($i = 0, $n = $this->collector->users(); $i < $n; $i++) {
+        if ($this->collector->expired()) {
+            $stats->markMaxExecutionTime();
+        }
+        for ($i = 0; $i < $this->collector->users(); ++$i) {
             $stats->incUsers();
         }
-
-        $this->logger->info('Import finished', [
-            'stats'    => $stats->toArray(),
-            'duration' => round(microtime(true) - $startedAt, 3),
-        ]);
-
+        $this->logger->info('Import finished', ['stats' => $stats->toArray(), 'duration' => round(microtime(true) - $started, 3)]);
         return $stats;
     }
 
-    /**
-     * Verarbeitet eine einzelne, vom {@see UrlFileCollector} gelieferte Datei
-     * über den zweiphasigen Rename-Handshake (`.processing` -> `.done`).
-     */
-    private function importFile(UrlFile $urlFile, ImportStats $stats): void
+    private function importFile(UrlFile $file, ImportStats $stats): void
     {
-        $path      = $urlFile->path();
-        $userHash  = $urlFile->userHash();
-        $tokenHash = $urlFile->tokenHash();
-
-        // Phase 1: Datei als `in Bearbeitung` markieren.
-        $processingPath = $path . self::EXT_PROCESSING;
-        if (!@rename($path, $processingPath)) {
+        $path = $file->path();
+        $processing = $path . UrlFileCollector::EXT_PROCESSING;
+        $done = $path . UrlFileCollector::EXT_DONE;
+        $invalid = $path . UrlFileCollector::EXT_INVALID;
+        foreach ([$processing, $done, $invalid] as $target) {
+            if (is_link($target) || file_exists($target)) {
+                $stats->incFailed();
+                $this->logger->warning('Conflicting inbox states');
+                return;
+            }
+        }
+        if (is_link($path) || !@rename($path, $processing)) {
             $stats->incFailed();
-            $this->logger->warning('Cannot mark url file as processing', ['path' => $path]);
+            $this->logger->warning('Cannot claim inbox entry');
             return;
         }
-
-        $raw = @file_get_contents($processingPath, false, null, 0, 2049);
-        if ($raw === false || strlen($raw) > 2048) {
+        // Retry age starts at claim time, not when the URI was submitted.
+        if (!@touch($processing) || ($raw = @file_get_contents($processing, false, null, 0, 2049)) === false) {
             $stats->incFailed();
-            $this->logger->warning('Cannot read url file', ['path' => $processingPath]);
+            $this->logger->warning('Cannot read inbox entry');
             return;
         }
-
         try {
             $url = new Url($raw);
-        } catch (InvalidArgumentException $e) {
+            if (strlen($raw) > 2048 || !hash_equals(basename($path), $url->hash())) {
+                throw new InvalidArgumentException('Invalid inbox entry');
+            }
+        } catch (InvalidArgumentException) {
             $stats->incFailed();
-            $this->logger->warning('Invalid url in file', [
-                'path'  => $processingPath,
-                'error' => $e->getMessage(),
-            ]);
+            $this->logger->warning(@rename($processing, $invalid) ? 'Quarantined invalid entry' : 'Cannot quarantine entry');
             return;
         }
-
         try {
-            $inserted = $this->store->storeByHash($userHash, $tokenHash, $url);
-        } catch (\Throwable $e) {
+            $inserted = $this->store->storeByHash($file->userHash(), $file->tokenHash(), $url);
+        } catch (\Throwable) {
             $stats->incFailed();
-            $this->logger->error('Cannot store url', [
-                'path'  => $processingPath,
-                'error' => $e->getMessage(),
-            ]);
+            $this->logger->error('Cannot store URI; pending retry');
             return;
         }
-
-        if ($inserted) {
-            $stats->incImported();
-        } else {
-            $stats->incSkipped();
-        }
-
-        // Phase 2: Nach erfolgreicher Übertragung (neu ODER bereits vorhanden)
-        // Datei als abgeschlossen markieren, damit sie nicht erneut verarbeitet wird.
-        $donePath = $path . self::EXT_DONE;
-        if (!@rename($processingPath, $donePath)) {
+        $inserted ? $stats->incImported() : $stats->incSkipped();
+        if (!@rename($processing, $done)) {
             $stats->incFailed();
-            $this->logger->warning('Cannot mark url file as done after import', [
-                'path' => $processingPath,
-            ]);
+            $this->logger->warning('Cannot mark imported entry as done');
         }
-    }
-
-    /**
-     * Ermittelt den absoluten Zeitpunkt (microtime), an dem der Import
-     * spätestens beendet sein muss. Berücksichtigt `max_execution_time`
-     * abzüglich einer Sicherheitsmarge. Gibt `null` zurück, wenn kein
-     * Limit konfiguriert ist (`0` = unbegrenzt, z.B. CLI).
-     */
-    private function computeDeadline(): ?float
-    {
-        $max = (int)ini_get('max_execution_time');
-        if ($max <= 0) {
-            return null;
-        }
-        // Versuch, PHPs Timer zurückzusetzen — greift nur, wenn nicht im safe/strict mode.
-        @set_time_limit($max);
-
-        $budget = (float)$max - self::TIME_SAFETY_MARGIN;
-        if ($budget <= 0.0) {
-            $budget = (float)$max / 2.0;
-        }
-        return microtime(true) + $budget;
-    }
-
-    private function deadlineReached(?float $deadline): bool
-    {
-        return $deadline !== null && microtime(true) >= $deadline;
     }
 }

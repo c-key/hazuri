@@ -4,160 +4,77 @@ declare(strict_types=1);
 namespace App\Application;
 
 use App\Config\AppConfig;
-use IteratorAggregate;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Traversable;
 
-/**
- * Sammelt alle noch zu importierenden URL-Dateien **aller** Benutzer unter
- * `baseDir` zusammen und stellt sie **lazy** als Iterator von {@see UrlFile}
- * bereit.
- *
- * Bewusst als eigene Klasse ausgelagert (Single Responsibility): der
- * {@see ImportUrlsService} kümmert sich nur noch um die Verarbeitung einer
- * einzelnen Datei (Rename-Handshake, Lesen, Persistieren), während dieser
- * Collector das Zusammensammeln (Verzeichnis-Scan, Filterung, Recovery
- * verwaister `.processing`-Dateien) kapselt.
- *
- * Da als Generator implementiert, werden die Verzeichnisse erst beim
- * Iterieren durchlaufen — der Aufrufer kann die Iteration jederzeit (z.B.
- * bei Erreichen von `max_execution_time`) abbrechen, ohne dass unnötig alle
- * Dateien vorab in den Speicher geladen werden.
- *
- * Ausgeschlossen werden Dateien mit Endung `.done` (bereits importiert) und
- * `.processing` (aktuell in Arbeit); Letztere werden — sofern verwaist — vor
- * dem Überspringen wiederhergestellt, damit sie in einem Folgelauf erneut
- * aufgegriffen werden.
- *
- * @implements IteratorAggregate<int, UrlFile>
+/** Lazy inbox scan. Recovery requires the exclusive CLI import lock.
+ * @implements \IteratorAggregate<int, UrlFile>
  */
-final class UrlFileCollector implements IteratorAggregate
+final class UrlFileCollector implements \IteratorAggregate
 {
-    /** Hex-Länge eines sha256-Hashs. */
-    private const HASH_LEN = 64;
-
-    /** Endung für Dateien, die aktuell verarbeitet werden. */
     public const EXT_PROCESSING = '.processing';
-
-    /** Endung für Dateien, deren Import erfolgreich abgeschlossen wurde. */
     public const EXT_DONE = '.done';
-
-    /**
-     * Maximales Alter (in Sekunden) einer `.processing`-Datei, bevor sie
-     * als verwaist gilt und die Endung entfernt wird, damit die Datei im
-     * nächsten Lauf erneut verarbeitet werden kann. Aktuell: 3 Tage.
-     */
-    private const PROCESSING_STALE_SECONDS = 3 * 24 * 60 * 60;
-
-    private string $baseDir;
-    private LoggerInterface $logger;
+    public const EXT_INVALID = '.invalid';
+    private const RETRY_SECONDS = 60;
     private AppConfig $config;
-
-    /**
-     * Anzahl der beim (lazy) Iterieren durchlaufenen User-Verzeichnisse.
-     * Wird während der Iteration fortlaufend hochgezählt und spiegelt daher
-     * den Fortschritt wider, wenn die Iteration vorzeitig abgebrochen wird.
-     */
     private int $users = 0;
+    private bool $expired = false;
 
-    public function __construct(string $baseDir, ?LoggerInterface $logger = null, ?AppConfig $config = null)
+    public function __construct(string $baseDir, private readonly ?LoggerInterface $logger = null, ?AppConfig $config = null)
     {
-        $this->baseDir = rtrim($baseDir, DIRECTORY_SEPARATOR . '/');
-        $this->logger  = $logger ?? new NullLogger();
-        $this->config  = $config ?? new AppConfig($this->baseDir);
+        $this->config = $config ?? new AppConfig($baseDir);
     }
 
-    /**
-     * Anzahl der bislang durchlaufenen User-Verzeichnisse. Erst nach
-     * (teilweisem) Iterieren aussagekräftig.
-     */
-    public function users(): int
-    {
-        return $this->users;
-    }
+    public function users(): int { return $this->users; }
+    public function expired(): bool { return $this->expired; }
 
-    /**
-     * @return Traversable<int, UrlFile>
-     */
     public function getIterator(): Traversable
     {
-        $this->users = 0;
-
-        if (!is_dir($this->baseDir)) {
-            return;
-        }
-
-        foreach ($this->names($this->baseDir) as $entry) {
-            if ($entry === '.' || $entry === '..') {
-                continue;
-            }
-            // Erwartet: <userhash>_<tokenhash> (64 + 1 + 64 = 129 Zeichen)
-            if (strlen($entry) !== self::HASH_LEN * 2 + 1 || $entry[self::HASH_LEN] !== '_') {
-                continue;
-            }
-            $userDir = $this->baseDir . DIRECTORY_SEPARATOR . $entry;
-            if (!is_dir($userDir)) {
-                continue;
-            }
-
-            $userHash  = substr($entry, 0, self::HASH_LEN);
-            $tokenHash = substr($entry, self::HASH_LEN + 1);
-
-            $this->users++;
-
-            yield from $this->collectUserFiles($userDir, $userHash, $tokenHash);
-        }
+        return $this->scan(INF);
     }
 
-    /**
-     * Liefert die zu importierenden Dateien eines einzelnen User-Verzeichnisses.
-     *
-     * @return Traversable<int, UrlFile>
-     */
-    private function collectUserFiles(string $userDir, string $userHash, string $tokenHash): Traversable
+    /** @return \Generator<int, UrlFile> */
+    public function scan(float $deadline): \Generator
     {
-        // URLs liegen im Unterordner `urls/` (siehe FileSystemUrlRepository);
-        // der Name des Unterordners wird von {@see AppConfig} geliefert.
-        $urlsDir = $userDir . DIRECTORY_SEPARATOR . $this->config->urlsSubdir();
-        if (!is_dir($urlsDir)) {
+        $this->users = 0;
+        $this->expired = false;
+        $base = $this->config->storageDir();
+        if (is_link($base) || !is_dir($base)) {
             return;
         }
-        if (is_link($urlsDir) || is_link($userDir)) {
-            return;
-        }
-        foreach ($this->names($urlsDir) as $file) {
-            if ($file === '.' || $file === '..') {
+        foreach ($this->names($base, $deadline) as $entry) {
+            if (!preg_match('/^([a-f0-9]{64})_([a-f0-9]{64})$/D', $entry, $matches) || !is_dir($base . '/' . $entry)) {
                 continue;
             }
-
-            $path = $urlsDir . DIRECTORY_SEPARATOR . $file;
-            if (!is_file($path)) {
+            ++$this->users;
+            $dir = $this->config->urlsDir($matches[1], $matches[2]);
+            if (is_link($dir) || !is_dir($dir)) {
                 continue;
             }
-
-            // Bereits abgeschlossene Dateien niemals erneut verarbeiten.
-            if ($this->hasExt($file, self::EXT_DONE)) {
-                continue;
+            foreach ($this->names($dir, $deadline) as $file) {
+                if (str_starts_with($file, '.') || str_ends_with($file, self::EXT_DONE) || str_ends_with($file, self::EXT_INVALID)) {
+                    continue;
+                }
+                $path = $dir . '/' . $file;
+                if (!is_file($path)) {
+                    continue;
+                }
+                if (str_ends_with($file, self::EXT_PROCESSING)) {
+                    $original = substr($path, 0, -strlen(self::EXT_PROCESSING));
+                    $mtime = filemtime($path);
+                    if ($mtime !== false && time() - $mtime >= self::RETRY_SECONDS && !file_exists($original) && !is_link($original)) {
+                        if (!@rename($path, $original)) {
+                            $this->logger?->warning('Cannot recover processing file');
+                        }
+                    }
+                    continue;
+                }
+                yield new UrlFile($matches[1], $matches[2], $path);
             }
-            // Dateien, die als `in Arbeit` markiert sind, ebenfalls überspringen
-            // (paralleler Import oder Rest aus früherem Lauf). Ausnahme:
-            // ist die Datei älter als PROCESSING_STALE_SECONDS, gilt sie
-            // als verwaist -> `.processing`-Endung entfernen, damit sie im
-            // nächsten Lauf erneut verarbeitet werden kann.
-            if ($this->hasExt($file, self::EXT_PROCESSING)) {
-                $this->recoverStaleProcessing($path);
-                continue;
-            }
-
-            yield new UrlFile($userHash, $tokenHash, $path);
         }
     }
 
-    /**
-     * Prüft, ob ein Dateiname mit einer bestimmten Endung endet.
-     */
-    private function names(string $dir): Traversable
+    private function names(string $dir, float $deadline): Traversable
     {
         $handle = opendir($dir);
         if (!$handle) {
@@ -165,49 +82,16 @@ final class UrlFileCollector implements IteratorAggregate
         }
         try {
             while (($name = readdir($handle)) !== false) {
-                if ($name !== '.' && $name !== '..' && !is_link($dir . DIRECTORY_SEPARATOR . $name)) {
+                if (microtime(true) >= $deadline) {
+                    $this->expired = true;
+                    break;
+                }
+                if ($name !== '.' && $name !== '..' && !is_link($dir . '/' . $name)) {
                     yield $name;
                 }
             }
         } finally {
             closedir($handle);
         }
-    }
-
-    private function hasExt(string $file, string $ext): bool
-    {
-        return substr($file, -strlen($ext)) === $ext;
-    }
-
-    /**
-     * Entfernt die `.processing`-Endung, wenn die Datei seit mehr als
-     * {@see self::PROCESSING_STALE_SECONDS} Sekunden nicht mehr modifiziert
-     * wurde (verwaistes Ergebnis eines abgebrochenen Laufs).
-     */
-    private function recoverStaleProcessing(string $processingPath): void
-    {
-        $mtime = @filemtime($processingPath);
-        if ($mtime === false) {
-            return;
-        }
-        if ((time() - $mtime) < self::PROCESSING_STALE_SECONDS) {
-            return;
-        }
-
-        // Ursprünglichen Pfad ohne `.processing`-Suffix wiederherstellen.
-        $originalPath = substr($processingPath, 0, -strlen(self::EXT_PROCESSING));
-        if ($originalPath === '' || file_exists($originalPath)) {
-            // Kollision: Original existiert bereits -> nicht überschreiben.
-            return;
-        }
-        if (!@rename($processingPath, $originalPath)) {
-            $this->logger->warning('Cannot recover stale processing file', [
-                'path' => $processingPath,
-            ]);
-            return;
-        }
-        $this->logger->info('Recovered stale processing file', [
-            'path' => $originalPath,
-        ]);
     }
 }

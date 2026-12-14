@@ -41,13 +41,12 @@ final class ApiTokenAuthenticator
         if ($token === '' || $username === '') {
             return null;
         }
-        if (!$this->users->verify($username, $token)) {
-            return null;
-        }
         try {
-            return new ApiToken($token);
+            $candidate = new ApiToken($token);
+            new \App\Domain\Model\Username($username);
         } catch (InvalidArgumentException) {
             return null;
         }
+        return $this->users->verify($username, $token) ? $candidate : null;
     }
 }

@@ -14,7 +14,17 @@ final class ApiToken
 {
     private string $value;
 
-    public function __construct(string $value)
+    public function __debugInfo(): array
+    {
+        return ['value' => '[redacted]'];
+    }
+
+    public function __serialize(): array
+    {
+        throw new \LogicException('Tokens cannot be serialized');
+    }
+
+    public function __construct(#[\SensitiveParameter] string $value)
     {
         $len = strlen($value);
         if ($len < 1 || $len > 512) {

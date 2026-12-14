@@ -18,6 +18,16 @@ final class UrlTest extends TestCase
         self::assertSame(UrlError::InvalidLength, Url::validate($max . 'b'));
     }
 
+    public function testOpaqueUrisKeepOriginalAndRejectMissingTargets(): void
+    {
+        foreach (['urn:isbn:123', 'tel:+49123', 'mailto:alice@example.org?subject=Hi%20there'] as $value) {
+            self::assertSame($value, (new Url($value))->value());
+        }
+        foreach (['tel:', 'mailto:', 'urn:', 'tel:bad value', 'tel://[bad'] as $invalid) {
+            self::assertSame(UrlError::InvalidSyntax, Url::validate($invalid));
+        }
+    }
+
     public function testMixedCaseFileSchemeCannotBypassValidation(): void
     {
         $raw = '  FiLe:///tmp/example ';

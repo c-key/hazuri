@@ -107,6 +107,15 @@ final class UrlFileCollectorTest extends TestCase
         self::assertSame(0, $collector->users());
     }
 
+    public function testScanBudgetIncludesSkippedEntries(): void
+    {
+        $dir = $this->makeUrlsDir('alice', 'test');
+        file_put_contents($dir . '/old.done', 'https://example.org');
+        $collector = new UrlFileCollector($this->baseDir);
+        self::assertSame([], iterator_to_array($collector->scan(0)));
+        self::assertTrue($collector->expired());
+    }
+
     public function testRecoversStaleProcessingFile(): void
     {
         $urlsDir = $this->makeUrlsDir('carol', 'tok');

@@ -17,6 +17,9 @@ final class Username
 
     public function __construct(string $value)
     {
+        if (!mb_check_encoding($value, 'UTF-8')) {
+            throw new InvalidArgumentException('Invalid username encoding');
+        }
         $len = mb_strlen($value, 'UTF-8');
         if ($len < 1 || $len > 64) {
             throw new InvalidArgumentException('Invalid username length');

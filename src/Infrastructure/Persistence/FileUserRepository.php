@@ -46,7 +46,8 @@ final class FileUserRepository implements UserRepository
             . self::SEPARATOR
             . hash(self::HASH_ALGO, $token);
 
-        return is_dir($this->baseDir . DIRECTORY_SEPARATOR . $dirName);
+        $dir = $this->baseDir . DIRECTORY_SEPARATOR . $dirName;
+        return !is_link($this->baseDir) && !is_link($dir) && is_dir($dir);
     }
 
     /**
