@@ -11,7 +11,7 @@ use Psr\Http\Message\ResponseInterface;
  *
  * Bewusst schlank gehalten (KISS) – keine zusätzliche Emitter-Library.
  */
-final class ResponseSender
+final class ResponseSender implements SapiEmitter
 {
     public function send(ResponseInterface $response): void
     {

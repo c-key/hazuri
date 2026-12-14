@@ -43,17 +43,17 @@ use function DI\get;
  *  - Router mit registrierter Route
  *  - Alle übrigen Klassen via Autowiring.
  */
-$appConfig = AppConfig::fromArray(require __DIR__ . '/config.php');
 
 return [
     // --- Konfiguration ---------------------------------------------------
     // AppConfig ist der einzige Zugriffspunkt auf Konfigurationswerte.
-    AppConfig::class => $appConfig,
+    AppConfig::class => factory([AppConfig::class, 'fromArray'])->parameter('config', require __DIR__ . '/config.php'),
+    App\Infrastructure\Http\SapiEmitter::class => get(App\Infrastructure\Http\ResponseSender::class),
 
     // --- Logger (PSR-3) --------------------------------------------------
     LoggerInterface::class => factory(static function (ContainerInterface $c): LoggerInterface {
         $logDir = $c->get(AppConfig::class)->logDir();
-        if (!is_dir($logDir) && !@mkdir($logDir, 0775, true) && !is_dir($logDir)) {
+        if (is_link($logDir) || (!is_dir($logDir) && !@mkdir($logDir, 0700, true) && !is_dir($logDir))) {
             return new NullLogger();
         }
         $logger = new Logger('app');
@@ -115,6 +115,8 @@ return [
     Router::class => factory(static function (ContainerInterface $c): Router {
         $router = new Router();
         $router->map('POST', '/users/{username}/urls', $c->get(SaveUrlAction::class))
+               ->middleware($c->get(ApiTokenAuthMiddleware::class));
+        $router->map('POST', '/users/{username}/search', $c->get(App\Infrastructure\Http\Action\SearchAction::class))
                ->middleware($c->get(ApiTokenAuthMiddleware::class));
         return $router;
     }),

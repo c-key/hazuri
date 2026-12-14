@@ -24,7 +24,7 @@ final class HttpKernel
         private readonly Psr17Factory         $psr17,
         private readonly ServerRequestCreator $requestCreator,
         private readonly Router               $router,
-        private readonly ResponseSender       $responseSender,
+        private readonly SapiEmitter          $responseSender,
     ) {
     }
 

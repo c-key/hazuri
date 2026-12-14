@@ -28,10 +28,7 @@ final class ApiTokenAuthMiddleware implements MiddlewareInterface
         $username = (string)($request->getAttribute('username') ?? '');
 
         // PSR-7 Header sind arrays; ApiTokenAuthenticator erwartet string-Map.
-        $headers = [];
-        foreach ($request->getHeaders() as $name => $values) {
-            $headers[$name] = implode(', ', $values);
-        }
+        $headers = ['authorization' => $request->getHeaderLine('Authorization')];
 
         $token = $this->auth->authenticate($headers, $username);
         if ($token === null) {

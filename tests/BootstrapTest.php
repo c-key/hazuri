@@ -125,6 +125,61 @@ final class BootstrapTest extends TestCase
         ];
     }
 
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    public function testProductionRoundTrip(): void
+    {
+        $container = (new Bootstrap($this->projectDir, true))->buildContainer();
+        $container->get(\App\Infrastructure\Http\HttpKernel::class);
+        $config = $container->get(AppConfig::class);
+        self::assertSame($this->projectDir . '/storage', $config->storageDir());
+        $token = 'testtoken';
+        mkdir($config->userDir(hash('sha256', 'alice'), hash('sha256', $token)), 0700);
+        $send = static function (string $route, string $body = '', string $key = 'testtoken') use ($container) {
+            $request = new \Nyholm\Psr7\ServerRequest('POST', '/users/alice/' . $route, ['AUTHORIZATION' => 'Bearer ' . $key], $body);
+            return $container->get(Router::class)->dispatch($request);
+        };
+        self::assertSame(401, $send('search', '', 'wrong')->getStatusCode());
+        $body = '{"url":"tel:+491234;ext=12"}';
+        self::assertSame(201, $send('urls', $body)->getStatusCode());
+        self::assertSame(409, $send('urls', $body)->getStatusCode());
+        self::assertSame(413, $send('urls', str_repeat(' ', 16385))->getStatusCode());
+        self::assertSame(1, $container->get(ImportUrlsService::class)->import()->imported());
+        $response = $send('search');
+        self::assertSame(200, $response->getStatusCode());
+        self::assertJsonStringEqualsJsonString('{"items":["tel:+491234;ext=12"],"more":false}', (string) $response->getBody());
+    }
+
+    public function testCliImportUsesExclusiveLockAndCanResume(): void
+    {
+        $root = dirname(__DIR__);
+        mkdir($this->projectDir . '/bin');
+        mkdir($this->projectDir . '/vendor');
+        copy($root . '/bin/import.php', $this->projectDir . '/bin/import.php');
+        file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
+        $container = (new Bootstrap($this->projectDir))->buildContainer();
+        $container->get(SaveUrlService::class)->save(new \App\Domain\Model\Username('alice'), new \App\Domain\Model\ApiToken('test'), new \App\Domain\Model\Url('https://example.org/'));
+        $run = function (): array {
+            $process = proc_open([PHP_BINARY, $this->projectDir . '/bin/import.php'], [1 => ['pipe','w'], 2 => ['pipe','w']], $pipes);
+            self::assertIsResource($process);
+            $output = stream_get_contents($pipes[1]);
+            $errors = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            return [proc_close($process), $output, $errors];
+        };
+        $lock = fopen($this->projectDir . '/storage/.import.lock', 'c');
+        try {
+            self::assertTrue(flock($lock, LOCK_EX));
+            self::assertSame(75, $run()[0]);
+        } finally {
+            fclose($lock);
+        }
+        [$exit, $output, $errors] = $run();
+        self::assertSame(0, $exit, $errors);
+        self::assertSame(1, json_decode($output, true, flags: JSON_THROW_ON_ERROR)['imported']);
+        self::assertSame(0, json_decode($run()[1], true, flags: JSON_THROW_ON_ERROR)['imported']);
+    }
+
     public function testGlobalImportIsNotRoutable(): void
     {
         $router = (new Bootstrap($this->projectDir))->buildContainer()->get(Router::class);

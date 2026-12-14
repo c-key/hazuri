@@ -34,7 +34,21 @@ final class SaveUrlAction implements RequestHandlerInterface
             return $this->json(401, ['error' => 'Unauthorized']);
         }
 
-        $raw  = (string)$request->getBody();
+        $stream = $request->getBody();
+        if ($stream->isSeekable()) {
+            $stream->rewind();
+        }
+        $raw = '';
+        while (!$stream->eof()) {
+            $chunk = $stream->read(16385 - strlen($raw));
+            if ($chunk === '' && !$stream->eof()) {
+                return $this->json(400, ['error' => 'Incomplete body']);
+            }
+            $raw .= $chunk;
+            if (strlen($raw) > 16384) {
+                return $this->json(413, ['error' => 'Body too large']);
+            }
+        }
         $body = json_decode($raw, true);
         if (!is_array($body)) {
             return $this->json(400, ['error' => 'Invalid JSON body']);
