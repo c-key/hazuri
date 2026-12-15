@@ -157,6 +157,7 @@ final class BootstrapTest extends TestCase
         copy($root . '/bin/import.php', $this->projectDir . '/bin/import.php');
         file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
         $container = (new Bootstrap($this->projectDir))->buildContainer();
+        mkdir($this->projectDir . '/storage/' . hash('sha256','alice') . '_' . hash('sha256','test'), 0700);
         $container->get(SaveUrlService::class)->save(new \App\Domain\Model\Username('alice'), new \App\Domain\Model\ApiToken('test'), new \App\Domain\Model\Url('https://example.org/'));
         $run = function (): array {
             $process = proc_open([PHP_BINARY, $this->projectDir . '/bin/import.php'], [1 => ['pipe','w'], 2 => ['pipe','w']], $pipes);

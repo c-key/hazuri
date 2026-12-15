@@ -13,7 +13,7 @@ final class FileSystemUrlRepository implements UrlRepository
 {
     private readonly AppConfig $config;
 
-    public function __construct(string $baseDir, private readonly ?LoggerInterface $logger = null, ?AppConfig $config = null)
+    public function __construct(string $baseDir, private readonly ?LoggerInterface $logger = null, ?AppConfig $config = null, private readonly bool $requireAccount = false)
     {
         $this->config = $config ?? new AppConfig($baseDir);
         $this->ensureDirectory($this->config->storageDir());
@@ -60,7 +60,14 @@ final class FileSystemUrlRepository implements UrlRepository
     public function save(Username $user, ApiToken $token, Url $url): \App\Shared\Result\Result
     {
         $dir = $this->directory($user, $token);
-        $this->ensureDirectory($dir);
+        if ($this->requireAccount) {
+            // Never recreate a revoked account through recursive mkdir.
+            if (!is_dir(dirname($dir)) || (!is_dir($dir) && !@mkdir($dir, 0700, false) && !is_dir($dir))) {
+                throw new RuntimeException('Account unavailable');
+            }
+        } else {
+            $this->ensureDirectory($dir);
+        }
         // Sibling of the inbox: a partial write can never reach the collector.
         $root = dirname($dir) . DIRECTORY_SEPARATOR;
         $lockPath = $root . '.inbox.lock';

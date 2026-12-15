@@ -160,6 +160,33 @@ final class FileImportTest extends TestCase
         self::assertSame([], $search->page($this->user, $other, '', 1));
     }
 
+    public function testRevocationBeforeWriteCannotRecreateAccount(): void
+    {
+        $logger = $this->createMock(\Psr\Log\LoggerInterface::class);
+        $logger->expects(self::never())->method('info');
+        $repository = new FileSystemUrlRepository($this->base, $logger, requireAccount: true);
+        try {
+            $repository->save($this->user, $this->token, $this->url);
+            self::fail('Revoked account must not accept writes');
+        } catch (\RuntimeException) {
+            self::assertDirectoryDoesNotExist($this->dir);
+        }
+    }
+
+    public function testImportDoesNotRestoreRevokedAccount(): void
+    {
+        $store = new SqliteUrlStore($this->base, requireAccount: true);
+        mkdir($this->dir, 0700);
+        self::assertTrue($store->store($this->user, $this->token, $this->url));
+        rename($this->dir, $this->base . '/revoked');
+        try {
+            $store->store($this->user, $this->token, new Url('https://example.org/next'));
+            self::fail('Cached connection accepted a revoked account');
+        } catch (\RuntimeException) {
+            self::assertDirectoryDoesNotExist($this->dir);
+        }
+    }
+
     public function testLinkFailureRollsBackUrl(): void
     {
         $this->submit();

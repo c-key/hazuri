@@ -80,7 +80,8 @@ return [
         => new FileSystemUrlRepository(
             $c->get(AppConfig::class)->storageDir(),
             $c->get(LoggerInterface::class),
-            $c->get(AppConfig::class)
+            $c->get(AppConfig::class),
+            true
         )),
 
     UserRepository::class => factory(static fn (ContainerInterface $c): UserRepository
@@ -92,7 +93,8 @@ return [
             $c->get(LoggerInterface::class),
             null,
             null,
-            $c->get(AppConfig::class)
+            $c->get(AppConfig::class),
+            true
         )),
 
     ApiTokenAuthenticator::class    => autowire(),

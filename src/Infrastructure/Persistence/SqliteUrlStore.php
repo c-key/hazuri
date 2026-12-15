@@ -20,6 +20,7 @@ final class SqliteUrlStore implements UrlStore
         private readonly ?SqliteSchemaInitializer $schemaInitializer = null,
         private readonly ?UrlProcessor $urlProcessor = null,
         ?AppConfig $config = null,
+        private readonly bool $requireAccount = false,
     ) {
         $this->config = $config ?? new AppConfig($baseDir);
     }
@@ -57,14 +58,15 @@ final class SqliteUrlStore implements UrlStore
         }
         $dir = $this->config->userDir($userHash, $tokenHash);
         $path = $this->config->dbPath($userHash, $tokenHash);
-        if (is_link($dir) || is_link($path)) {
+        clearstatcache(true, $dir);
+        if (($this->requireAccount && !is_dir($dir)) || is_link($this->config->storageDir()) || is_link($dir) || is_link($path)) {
             throw new \RuntimeException('Refusing linked storage');
         }
         if ($path === $this->databasePath && $this->connection !== null) {
             return $this->connection;
         }
         $this->connection = null;
-        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+        if (!$this->requireAccount && !is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
             throw new \RuntimeException('Cannot create storage');
         }
         $db = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_TIMEOUT => 1]);

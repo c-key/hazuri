@@ -42,9 +42,23 @@ final class UrlFileCollector implements \IteratorAggregate
         if (is_link($base) || !is_dir($base)) {
             return;
         }
-        foreach ($this->names($base, $deadline) as $entry) {
+        // Rotate the starting collection between locked CLI runs, even if a
+        // single large inbox consumes the entire time budget. No open handles
+        // per user and no list of URI files in memory.
+        $cursor = $base . '/.import-cursor';
+        $last = !is_link($cursor) && is_file($cursor) ? @file_get_contents($cursor, false, null, 0, 130) : false;
+        $first = true;
+        foreach ($this->rotatedNames($base, $deadline, $last ?: '') as $entry) {
             if (!preg_match('/^([a-f0-9]{64})_([a-f0-9]{64})$/D', $entry, $matches) || !is_dir($base . '/' . $entry)) {
                 continue;
+            }
+            if ($first && is_finite($deadline)) {
+                $first = false;
+                $tmp = $cursor . '.' . bin2hex(random_bytes(8));
+                if (@file_put_contents($tmp, $entry) !== strlen($entry) || !@rename($tmp, $cursor)) {
+                    @unlink($tmp);
+                    $this->logger?->warning('Cannot persist import rotation');
+                }
             }
             ++$this->users;
             $dir = $this->config->urlsDir($matches[1], $matches[2]);
@@ -52,7 +66,7 @@ final class UrlFileCollector implements \IteratorAggregate
                 continue;
             }
             foreach ($this->names($dir, $deadline) as $file) {
-                if (str_starts_with($file, '.') || str_ends_with($file, self::EXT_DONE) || str_ends_with($file, self::EXT_INVALID)) {
+                if (!preg_match('/^[a-f0-9]{64}(?:\.processing)?$/D', $file)) {
                     continue;
                 }
                 $path = $dir . '/' . $file;
@@ -70,6 +84,29 @@ final class UrlFileCollector implements \IteratorAggregate
                     continue;
                 }
                 yield new UrlFile($matches[1], $matches[2], $path);
+            }
+        }
+    }
+
+    private function rotatedNames(string $base, float $deadline, string $last): Traversable
+    {
+        // Stable key order independent of the filesystem's directory order.
+        $entries = [];
+        foreach ($this->names($base, $deadline) as $entry) {
+            if (preg_match('/^[a-f0-9]{64}_[a-f0-9]{64}$/D', $entry)) {
+                $entries[] = $entry;
+            }
+        }
+        sort($entries, SORT_STRING);
+        foreach ([true, false] as $after) {
+            foreach ($entries as $entry) {
+                if (microtime(true) >= $deadline) {
+                    $this->expired = true;
+                    return;
+                }
+                if (($entry > $last) === $after) {
+                    yield $entry;
+                }
             }
         }
     }
