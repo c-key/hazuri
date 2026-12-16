@@ -44,8 +44,13 @@ Its core principles are:
   are treated as first-class entries.
 - **Portable by design** — moving or backing up Hazuri should remain simple.
 
-## Current implementation
+## V1: Install and use
 
-The PHP application currently accepts URLs that pass PHP URL validation.
-See the [development documentation](docs/development.md) for setup, API
-endpoints, storage, and tests.
+Hazuri accepts URI submissions through an authenticated HTTP API, queues them
+as files, and imports them into SQLite with a CLI cron job. A successful
+submission (`201`) means the URI is queued, not yet searchable. The read-only
+collection page lists imported entries and supports paginated search.
+
+Start with the [shared-hosting guide](docs/hosting.md) for requirements, setup,
+cron, backup and restore. See the [development documentation](docs/development.md)
+for API details and tests, and the [V1 status](docs/v1.md) for release checks.

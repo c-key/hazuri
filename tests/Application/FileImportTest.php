@@ -187,6 +187,41 @@ final class FileImportTest extends TestCase
         }
     }
 
+    public function testRestorePreservesIndexedUrisDuplicateDetectionAndPendingImports(): void
+    {
+        self::assertTrue($this->submit());
+        $store = new SqliteUrlStore($this->base);
+        self::assertSame(1, (new ImportUrlsService($this->base, $store))->import()->imported());
+        $pending = new Url('https://example.org/pending');
+        self::assertTrue($this->save->save($this->user, $this->token, $pending)->isSuccess());
+
+        $restored = $this->base . '/restored';
+        $config = new \App\Config\AppConfig($restored);
+        $userHash = $this->user->hash();
+        $tokenHash = $this->token->hash();
+        $inbox = $config->urlsDir($userHash, $tokenHash);
+        mkdir($inbox, 0700, true);
+        self::assertTrue(copy($this->file . '.done', $inbox . '/' . basename($this->file) . '.done'));
+        self::assertTrue(copy(dirname($this->file) . '/' . $pending->hash(), $inbox . '/' . $pending->hash()));
+        $source = new PDO('sqlite:' . $this->dir . '/db.sqlite');
+        $target = $config->dbPath($userHash, $tokenHash);
+        $source->exec('VACUUM INTO ' . $source->quote($target));
+        $probe = new PDO('sqlite:' . $target);
+        self::assertSame('ok', $probe->query('PRAGMA integrity_check')->fetchColumn());
+        unset($probe);
+
+        $search = new \App\Infrastructure\Persistence\Sqlite\Query\SearchUris($config);
+        self::assertSame([$this->url->value()], $search->page($this->user, $this->token, '', 1));
+        $save = new SaveUrlService(new FileSystemUrlRepository($restored, requireAccount: true));
+        self::assertFalse($save->save($this->user, $this->token, $this->url)->isSuccess());
+        self::assertFalse($save->save($this->user, $this->token, $pending)->isSuccess());
+        $import = new ImportUrlsService($restored, new SqliteUrlStore($restored, requireAccount: true));
+        self::assertSame(1, $import->import()->imported());
+        self::assertSame(0, $import->import()->imported());
+        self::assertSame([$pending->value(), $this->url->value()], $search->page($this->user, $this->token, '', 1));
+        self::assertSame(1, $source->query('SELECT COUNT(*) FROM uris')->fetchColumn());
+    }
+
     public function testLinkFailureRollsBackUrl(): void
     {
         $this->submit();
