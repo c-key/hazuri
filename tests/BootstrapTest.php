@@ -149,6 +149,48 @@ final class BootstrapTest extends TestCase
         self::assertJsonStringEqualsJsonString('{"items":["tel:+491234;ext=12"],"more":false}', (string) $response->getBody());
     }
 
+    public function testCollectionAcceptanceFromIntakeToPaginatedSearch(): void
+    {
+        $container = (new Bootstrap($this->projectDir))->buildContainer();
+        $config = $container->get(AppConfig::class);
+        $router = $container->get(Router::class);
+        foreach (['alice', 'bob'] as $user) {
+            mkdir($config->userDir(hash('sha256', $user), hash('sha256', 'fixture-' . $user)), 0700);
+        }
+        $request = static function (string $user, string $action, array $headers = [], string $body = '') use ($router): \Psr\Http\Message\ResponseInterface {
+            return $router->dispatch(new \Nyholm\Psr7\ServerRequest(
+                'POST', '/users/' . $user . '/' . $action,
+                $headers + ['Authorization' => 'Bearer fixture-' . $user], $body,
+            ));
+        };
+        $read = static function (\Psr\Http\Message\ResponseInterface $response): array {
+            self::assertSame(200, $response->getStatusCode());
+            self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+            return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        };
+
+        $submitted = [];
+        for ($i = 1; $i <= 26; ++$i) {
+            $uri = 'https://example.org/item/' . $i . '?q=%2B';
+            self::assertSame(201, $request('alice', 'urls', ['Content-Type' => 'application/json'], json_encode(['url' => $uri], JSON_THROW_ON_ERROR))->getStatusCode());
+            $submitted[] = $uri;
+        }
+        self::assertSame(['items' => [], 'more' => false], $read($request('alice', 'search')));
+        self::assertSame(26, $container->get(ImportUrlsService::class)->import()->imported());
+
+        $filter = ['X-Search' => rawurlencode('%2B')];
+        $first = $read($request('alice', 'search', $filter));
+        $second = $read($request('alice', 'search', $filter + ['X-Page' => '2']));
+        self::assertCount(25, $first['items']);
+        self::assertTrue($first['more']);
+        self::assertCount(1, $second['items']);
+        self::assertFalse($second['more']);
+        self::assertEqualsCanonicalizing($submitted, array_merge($first['items'], $second['items']));
+        self::assertSame($first, $read($request('alice', 'search', $filter + ['X-Page' => '1'])));
+        self::assertSame(['items' => [], 'more' => false], $read($request('bob', 'search', $filter)));
+        self::assertSame(401, $request('bob', 'search', ['Authorization' => 'Bearer fixture-alice'])->getStatusCode());
+    }
+
     public function testCliImportUsesExclusiveLockAndCanResume(): void
     {
         $root = dirname(__DIR__);
