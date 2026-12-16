@@ -15,6 +15,26 @@
 3. Zuerst getrennt und nicht öffentlich wiederherstellen. Verzeichnisnamen und Berechtigungen beibehalten, `PRAGMA integrity_check` auf den wiederhergestellten DBs ausführen und kontrollieren, dass bekannte URIs auffindbar sind, Duplikate abgewiesen werden und ausstehende Einträge importierbar bleiben. Quarantäne nicht automatisch zurücksetzen.
 4. Erst danach im Wartungsfenster den Speicher umschalten. Den vorherigen Stand sicher aufbewahren. Einen echten Restore auf dem Zielhosting vor der Freigabe prüfen.
 
+## Lokale Browserabnahme
+
+Aus dem Projektverzeichnis mit PHP 8.5 und installierten Composer-Abhängigkeiten starten:
+
+```sh
+php -S 127.0.0.1:8080 -t public bin/dev-router.php
+```
+
+Dann `http://127.0.0.1:8080/` öffnen. Nur lokal und mit einer separaten Testinstallation samt Testkonto arbeiten. Für die Abnahme 26 unterschiedliche URIs über die Annahme-API einreichen und `php bin/import.php` ausführen. In der Oberfläche ohne Suchbegriff prüfen: 25 Einträge auf Seite 1, ein Eintrag auf Seite 2, danach zurück zu Seite 1. Mit einem falschen Token, einem Suchbegriff ohne Treffer und **Eingaben leeren** auch die Fehler- und Leerzustände prüfen. Bei 320 px und auf dem Desktop per Tastatur navigieren und auf sichtbaren Fokus und umbrechende lange URIs achten.
+
+Optional prüft ein HTTP-Smoke-Test den lokalen Server, HTML, CSS, JavaScript-Datei und Authorization-Header über Loopback (kein Browser erforderlich):
+
+```sh
+HAZURI_HTTP_SMOKE=1 vendor/bin/phpunit --filter testLocalHttpRouterServesCollectionAssetsAndAuthenticatedApi
+```
+
+Der Test startet und beendet seinen eigenen Server mit temporärem Speicher. Ohne Opt-in wird er übersprungen; er prüft weder JavaScript-Ausführung noch Layout oder Tastaturbedienung.
+
+Der lokale Router ersetzt weder Apache noch die Prüfung von HTTPS, Header-Weitergabe und Cron auf dem Zielhosting. Den PHP-Entwicklungsserver nicht öffentlich betreiben.
+
 ## Abnahme vor Freigabe
 
 - Über HTTPS mit Testkonto prüfen: neue URI → HTTP 201, Wiederholung → 409, falscher Token → 401. Vor dem Import ist der neue Eintrag noch nicht auffindbar; danach erscheint er in der Sammlung.

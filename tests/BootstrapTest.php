@@ -191,6 +191,72 @@ final class BootstrapTest extends TestCase
         self::assertSame(401, $request('bob', 'search', ['Authorization' => 'Bearer fixture-alice'])->getStatusCode());
     }
 
+    public function testLocalHttpRouterServesCollectionAssetsAndAuthenticatedApi(): void
+    {
+        if (getenv('HAZURI_HTTP_SMOKE') !== '1') {
+            self::markTestSkipped('Requires a local loopback server; set HAZURI_HTTP_SMOKE=1 to run.');
+        }
+        $root = dirname(__DIR__);
+        foreach (['public', 'bin', 'vendor'] as $dir) {
+            mkdir($this->projectDir . '/' . $dir, 0700);
+        }
+        foreach (['bin/dev-router.php', 'public/index.php', 'public/collection.php', 'public/collection.js', 'public/collection.css'] as $file) {
+            self::assertTrue(copy($root . '/' . $file, $this->projectDir . '/' . $file));
+        }
+        file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
+        mkdir($this->projectDir . '/storage/' . hash('sha256', 'alice') . '_' . hash('sha256', 'fixture'), 0700);
+
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $address = stream_socket_get_name($socket, false);
+        fclose($socket);
+        self::assertIsString($address);
+        $log = $this->projectDir . '/server.log';
+        $server = proc_open([PHP_BINARY, '-S', $address, '-t', 'public', 'bin/dev-router.php'], [1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $this->projectDir);
+        self::assertIsResource($server);
+        try {
+            $ready = false;
+            for ($i = 0; $i < 100; ++$i) {
+                if (!proc_get_status($server)['running']) {
+                    break;
+                }
+                $probe = @stream_socket_client('tcp://' . $address, timeout: 0.1);
+                if ($probe !== false) {
+                    fclose($probe);
+                    $ready = true;
+                    break;
+                }
+                usleep(20000);
+            }
+            self::assertTrue($ready, 'Local server did not start or is not reachable: ' . trim((string) file_get_contents($log)));
+            $send = static function (string $path, string $method = 'GET', array $headers = []) use ($address): array {
+                $context = stream_context_create(['http' => [
+                    'method' => $method, 'header' => $headers, 'ignore_errors' => true,
+                    'follow_location' => 0, 'timeout' => 2,
+                ]]);
+                $body = file_get_contents('http://' . $address . $path, false, $context);
+                return [http_get_last_response_headers() ?? [], $body];
+            };
+            [$headers, $html] = $send('/');
+            self::assertStringContainsString(' 200 ', $headers[0]);
+            self::assertStringContainsString('id="search"', $html);
+            self::assertStringContainsString('Content-Security-Policy:', implode("\n", $headers));
+            foreach (['/collection.js', '/collection.css'] as $asset) {
+                [$headers, $body] = $send($asset);
+                self::assertStringContainsString(' 200 ', $headers[0]);
+                self::assertSame(file_get_contents($root . '/public' . $asset), $body);
+            }
+            [$headers] = $send('/users/alice/search', 'POST');
+            self::assertStringContainsString(' 401 ', $headers[0]);
+            [$headers, $body] = $send('/users/alice/search', 'POST', ['Authorization: Bearer fixture']);
+            self::assertStringContainsString(' 200 ', $headers[0]);
+            self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', $body);
+        } finally {
+            proc_terminate($server);
+            proc_close($server);
+        }
+    }
+
     public function testCliImportUsesExclusiveLockAndCanResume(): void
     {
         $root = dirname(__DIR__);
