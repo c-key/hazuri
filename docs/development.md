@@ -205,7 +205,7 @@ Ablauf pro Datei (zweiphasiger Rename-Handshake, idempotent & wiederaufnehmbar):
 2. nach erfolgreichem Insert → `<urlhash>.done` (beim nächsten Lauf ignoriert)
 
 Dateien mit `.done` werden übersprungen, `.processing`-Dateien ebenfalls;
-verwaiste `.processing`-Dateien (älter als 3 Tage) werden für einen Folgelauf
+verwaiste `.processing`-Dateien (mindestens 60 Sekunden seit Übernahme) werden für einen Folgelauf
 wiederhergestellt. `max_execution_time` wird mit Sicherheitsmarge respektiert –
 bei Erreichen bricht der Lauf sauber ab und ein erneuter Aufruf setzt fort.
 
