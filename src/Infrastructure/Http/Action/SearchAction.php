@@ -25,12 +25,14 @@ final readonly class SearchAction implements RequestHandlerInterface
         if ($page === '') {
             $page = '1';
         }
-        if (!preg_match('/^[1-9][0-9]{0,5}$/D', $page) || strlen($query) > 1024) {
+        $text = rawurldecode($query);
+        if (!preg_match('/^[1-9][0-9]{0,5}$/D', $page) || strlen($query) > 1024
+            || !mb_check_encoding($text, 'UTF-8') || preg_match('/[\x00-\x1f\x7f]/', $text)) {
             return new Response(400, $headers, '{}');
         }
         try {
             $user = new Username((string) $request->getAttribute('username'));
-            $rows = $this->search->page($user, $token, rawurldecode($query), (int) $page);
+            $rows = $this->search->page($user, $token, $text, (int) $page);
             return new Response(200, $headers, json_encode([
                 'items' => array_slice($rows, 0, 25), 'more' => count($rows) > 25,
             ], JSON_THROW_ON_ERROR));

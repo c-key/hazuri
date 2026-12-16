@@ -14,7 +14,7 @@ function clearAll() {
     reset();
     el('search').reset();
 }
-async function load(target) {
+async function load(target, paging = false) {
     reset();
     const controller = active = new AbortController();
     el('status').textContent = 'Suche läuft …';
@@ -40,17 +40,21 @@ async function load(target) {
             el('items').append(item);
         }
         page = target;
-        el('status').textContent = data.items.length ? `Seite ${page} · ${data.items.length} Einträge` : 'Keine Treffer.';
+        el('status').textContent = data.items.length
+            ? `Seite ${page} · ${data.items.length} ${data.items.length === 1 ? 'Eintrag' : 'Einträge'}`
+            : (page > 1 ? 'Keine weiteren Einträge.' : el('term').value ? 'Keine Treffer. Versuche einen kürzeren Suchbegriff.' : 'Noch keine URIs importiert.');
         el('prev').disabled = page === 1;
         el('next').disabled = !data.more;
         nav.hidden = page === 1 && !data.more;
     } catch {
         if (!controller.signal.aborted) el('status').textContent = 'Suche nicht verfügbar. Bitte Eingaben prüfen oder später erneut versuchen.';
+    } finally {
+        if (!controller.signal.aborted && paging) el('status').focus();
     }
 }
 el('search').onsubmit = event => { event.preventDefault(); load(1); };
 el('search').oninput = reset;
-el('prev').onclick = () => load(page - 1);
-el('next').onclick = () => load(page + 1);
-el('clear').onclick = clearAll;
+el('prev').onclick = () => load(page - 1, true);
+el('next').onclick = () => load(page + 1, true);
+el('clear').onclick = () => { clearAll(); el('user').focus(); };
 window.addEventListener('pagehide', clearAll);
