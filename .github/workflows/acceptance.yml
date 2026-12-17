@@ -1,0 +1,53 @@
+name: V1 acceptance
+
+on:
+  push:
+    branches: [main, feature/v1]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - run: composer validate --strict && composer install --no-interaction --prefer-dist && composer check-platform-reqs
+      - run: HAZURI_HTTP_SMOKE=1 vendor/bin/phpunit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium test tooling outside the application
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hazuri-browser" --no-save --ignore-scripts @playwright/test@1.56.1
+          "$RUNNER_TEMP/hazuri-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test collection on desktop and mobile widths
+        run: |
+          php -S 127.0.0.1:8080 -t public bin/dev-router.php > "$RUNNER_TEMP/hazuri-http.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8080/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.25
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/hazuri-http.log"
+            exit 1
+          fi
+          node --check tests/browser/collection.cjs
+          NODE_PATH="$RUNNER_TEMP/hazuri-browser/node_modules" node tests/browser/collection.cjs

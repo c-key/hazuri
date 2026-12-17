@@ -33,6 +33,8 @@ HAZURI_HTTP_SMOKE=1 vendor/bin/phpunit --filter testLocalHttpRouterServesCollect
 
 Der Test startet und beendet seinen eigenen Server mit temporärem Speicher. Ohne Opt-in wird er übersprungen; er prüft weder JavaScript-Ausführung noch Layout oder Tastaturbedienung.
 
+Die GitHub-Action **V1 acceptance** führt den HTTP-Smoke-Test und anschließend einen Chromium-Test bei 320 und 1280 px aus. Der Browsertest deckt Anmeldung mit falschem Token, leere Sammlung, Suche ohne Treffer, Pagination, Fokus und das Leeren der Eingaben ab. Er läuft gegen einen lokalen Entwicklungsserver mit Testdaten. Die Abnahme auf dem Zielhosting und manuelle Prüfungen, etwa mit einem Screenreader, ersetzt er nicht.
+
 Der lokale Router ersetzt weder Apache noch die Prüfung von HTTPS, Header-Weitergabe und Cron auf dem Zielhosting. Den PHP-Entwicklungsserver nicht öffentlich betreiben.
 
 ## Abnahme vor Freigabe
