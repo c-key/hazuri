@@ -23,16 +23,30 @@ jobs:
           extensions: mbstring, pdo_sqlite
           coverage: none
           tools: composer:v2
-      - run: composer validate --strict && composer install --no-interaction --prefer-dist && composer check-platform-reqs
-      - run: HAZURI_HTTP_SMOKE=1 vendor/bin/phpunit
+      - name: Validate Composer manifest and lockfile
+        run: composer validate --strict
+      - name: Install locked dependencies and check PHP platform
+        run: composer install --no-interaction --prefer-dist && composer check-platform-reqs
+      - name: Run PHP suite including the HTTP smoke test
+        id: php-tests
+        env:
+          HAZURI_HTTP_SMOKE: '1'
+        run: vendor/bin/phpunit --fail-on-skipped
+      # Still collect a browser result if PHPUnit ran and failed. Its failure
+      # remains a job failure; setup failures and cancellations stop the job.
       - uses: actions/setup-node@v4
+        id: node
+        if: ${{ !cancelled() && (steps.php-tests.outcome == 'success' || steps.php-tests.outcome == 'failure') }}
         with:
           node-version: '22'
       - name: Install Chromium test tooling outside the application
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        id: chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/hazuri-browser" --no-save --ignore-scripts @playwright/test@1.56.1
           "$RUNNER_TEMP/hazuri-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Test collection on desktop and mobile widths
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         run: |
           php -S 127.0.0.1:8080 -t public bin/dev-router.php > "$RUNNER_TEMP/hazuri-http.log" 2>&1 &
           pid=$!
@@ -50,4 +64,7 @@ jobs:
             exit 1
           fi
           node --check tests/browser/collection.cjs
-          NODE_PATH="$RUNNER_TEMP/hazuri-browser/node_modules" node tests/browser/collection.cjs
+          if ! NODE_PATH="$RUNNER_TEMP/hazuri-browser/node_modules" node tests/browser/collection.cjs; then
+            cat "$RUNNER_TEMP/hazuri-http.log"
+            exit 1
+          fi

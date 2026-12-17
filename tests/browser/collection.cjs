@@ -34,7 +34,7 @@ async function main() {
                             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
                             body: JSON.stringify({ url: `https://example.org/${'a'.repeat(240)}/${i}` }),
                         });
-                        assert.equal(response.status, 201);
+                        assert.equal(response.status, 201, `Submission ${i} failed: HTTP ${response.status}`);
                     }
                     const stats = JSON.parse(execFileSync('php', ['bin/import.php'], { encoding: 'utf8' }));
                     assert.equal(stats.imported, 26);
