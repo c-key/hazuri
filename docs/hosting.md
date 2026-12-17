@@ -37,8 +37,14 @@ Die GitHub-Action **V1 acceptance** führt den HTTP-Smoke-Test und anschließend
 
 Der lokale Router ersetzt weder Apache noch die Prüfung von HTTPS, Header-Weitergabe und Cron auf dem Zielhosting. Den PHP-Entwicklungsserver nicht öffentlich betreiben.
 
-## Abnahme vor Freigabe
+## Manuelle Abnahme vor Freigabe
 
-- Über HTTPS mit Testkonto prüfen: neue URI → HTTP 201, Wiederholung → 409, falscher Token → 401. Vor dem Import ist der neue Eintrag noch nicht auffindbar; danach erscheint er in der Sammlung.
-- Im Browser bei 320 px und auf dem Desktop die Tastaturnavigation, sichtbaren Fokus, Leer- und Fehlerzustände und bei mindestens 26 Einträgen Vor- und Rücknavigation prüfen. Lange URIs müssen umbrechen; Ergebnisse bleiben Text.
-- Cron auf dem Zielhosting, Sperrverhalten, Wiederanlauf und Backlog mit einer realistischen Datenmenge prüfen. Kein öffentliches `/import`.
+Die Abnahme startet nicht automatisch. Kein Deployment, keine Cron-Aktivierung und kein Umschalten des Produktivspeichers durch CI. Führe die Schritte selbst in einer getrennten Testinstallation auf dem Zielhost aus, mit eigenem Speicher und Wegwerf-Token. Verwende ausschließlich erfundene Test-URIs.
+
+1. **Stand festhalten:** Commit, PHP-Versionen für Web und CLI sowie SQLite-Version notieren. Cron zunächst ausgeschaltet lassen. Zertifikat und HTTPS prüfen. Mit harmlosen Testdateien sicherstellen, dass private Projektverzeichnisse nicht öffentlich erreichbar sind. Einen echten Token nie über HTTP senden.
+2. **Annahme prüfen:** Über HTTPS eine neue Test-URI per `POST /users/{username}/urls` einreichen. Erwartet: `201` beim ersten Mal, `409` bei Wiederholung und `401` mit falschem Token. Die Sammlung zeigt den neuen Eintrag vor dem Import noch nicht. Tokens nur im Bearer-Header übergeben, nicht in der URL oder im Abnahmeprotokoll.
+3. **Import manuell starten:** Mit der PHP-CLI des Hosters im Testprojekt `php bin/import.php` ausführen. Für einen einzigen neuen Eintrag: Exit 0, `imported: 1`, `failed: 0`. Zweiter Lauf: `imported: 0`. In der Sammlung den exakten URI-Text und die Suche prüfen. Falls Cron Teil des Betriebs sein soll, einen separaten Test-Cron ausdrücklich selbst einschalten, einen weiteren Testeintrag einreichen, dessen Import prüfen und den Testjob danach wieder deaktivieren. Kein öffentliches `/import`.
+4. **Restore üben:** Einen weiteren Eintrag annehmen, aber noch nicht importieren. Annahme und Import für das Backup anhalten und nach dem Abschnitt [Backup und Wiederherstellung](#backup-und-wiederherstellung) in einen anderen privaten Speicher wiederherstellen. `PRAGMA integrity_check` muss `ok` liefern. Importierte URIs müssen auffindbar bleiben, Wiederholungen `409` liefern und der wartende Eintrag muss nach dem Restore genau einmal importiert werden. Keinen Produktivspeicher überschreiben.
+5. **Entscheidung dokumentieren:** Commit, geprüfte Schritte, Datum und Ergebnis festhalten, ohne Tokens oder vertrauliche Links zu notieren. Den vorgesehenen Release-Commit mit dem grünen CI-Lauf abgleichen. Bei einem Fehler nicht freigeben. Die produktive Inbetriebnahme bleibt eine separate manuelle Entscheidung.
+
+Für die Browserprüfung bei 320 px und auf dem Desktop zusätzlich Tastaturnavigation, sichtbaren Fokus, Leer- und Fehlerzustände und bei mindestens 26 Einträgen die Vor- und Rücknavigation prüfen. Lange URIs müssen umbrechen; Ergebnisse bleiben Text.
