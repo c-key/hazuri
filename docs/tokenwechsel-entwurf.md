@@ -1,6 +1,6 @@
 # Entwurf: Tokenwechsel ohne neue Sammlung
 
-Status: Vorschlag für die nächste Version. Keine Implementierung, keine Änderung am V1-Speicher und keine automatische Migration.
+Status: Sammlungskontext und Authentifizierungsvertrag sind auf `feature/collection-identity` implementiert und mit Classic- und London-Tests abgedeckt. Noch keine HTTP-Anbindung, keine persistente Token-Zuordnung und keine Änderung am V1-Speicher.
 
 ## Ziel und Grenzen
 
@@ -24,4 +24,4 @@ Jede Sammlung erhält eine stabile, zufällig erzeugte ID. Ein Benutzer kann meh
 - **London:** Ungültiger oder widerrufener Token erreicht weder Annahme noch Suche. Die Annahme ruft keinen SQLite-Schreibadapter auf. Ein fehlgeschlagener Trockenlauf publiziert keine Zuordnung.
 - **Integration:** V1-Fixtures mit allen Inbox-Zuständen und SQLite migrieren; unbekannte Schemata, Kollisionen und Abbruch vor Umschaltung prüfen. Import und Restore auf echter SQLite-Datenbank, inkl. Erhalt neuer Einträge im Rückweg, prüfen.
 
-Erster Umsetzungsschritt nach Review: Sammlungskontext und Authentifizierungsvertrag auf separatem Entwicklungsbranch modellieren, dann zunächst Classic- und London-Tests. Die Migration bleibt bis zur erfolgreichen Prüfung der Fixtures ein separates Vorhaben.
+Nächster Umsetzungsschritt: einen explizit konfigurierten, privaten Datei-Adapter für die Token-Zuordnung implementieren und separat testen. HTTP-Anbindung und manuelle Migration folgen getrennt; der V1-Stand bleibt unverändert.
