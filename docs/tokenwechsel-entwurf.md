@@ -1,6 +1,6 @@
 # Entwurf: Tokenwechsel ohne neue Sammlung
 
-Status: Sammlungskontext und Authentifizierungsvertrag sind auf `feature/collection-identity` implementiert und mit Classic- und London-Tests abgedeckt. Noch keine HTTP-Anbindung, keine persistente Token-Zuordnung und keine Änderung am V1-Speicher.
+Status: Sammlungskontext, Authentifizierungsvertrag, lesender Datei-Adapter und administrative CLI sind auf `feature/collection-identity` implementiert. Noch keine HTTP-Anbindung, keine Migration und keine Änderung am V1-Speicher.
 
 ## Ziel und Grenzen
 
@@ -11,6 +11,24 @@ Jede Sammlung erhält eine stabile, zufällig erzeugte ID. Ein Benutzer kann meh
 - Authentifizierung löst Benutzername und gültigen Token in einen Sammlungskontext auf. Speicherung, Import und Suche verwenden die Sammlungs-ID, nie den Token als Pfadbestandteil. Der Kontext wird serverseitig erzeugt und stammt nicht aus einem Client-Parameter.
 - Vorerst eine private, atomar aktualisierte dateibasierte Zuordnung, außerhalb des Webroots. Administration nur per CLI. Tokens mit mindestens 256 Bit Zufall; nur Hashes speichern, Klartext einmalig an den Betreiber ausgeben, nicht als CLI-Argument annehmen oder protokollieren. Fehler oder widersprüchliche Zuordnungen führen zur Ablehnung. Keine automatische Anlage von Sammlungen durch HTTP oder Import.
 - Widerruf blockiert neue Authentifizierungen. Ein bereits authentifizierter Request kann noch laufen; für einen sofortigen betrieblichen Schnitt Requests anhalten und auslaufen lassen. Authentifizierung, Annahme und Suche müssen denselben Sammlungskontext verwenden.
+
+## Dateiregister und administrative CLI
+
+Der Adapter erhält einen absoluten, explizit konfigurierten Pfad. Datei und Verzeichnisse gehören außerhalb des Webroots in einen privaten Bereich; die Datei muss regulär sein, darf kein Symlink sein und keine Gruppen- oder Weltrechte haben (z. B. `0600`). Das Register ist JSON mit `version: 1` und einer Liste `bindings`; jede Bindung enthält `usernameHash`, `tokenHash` (je 64 Kleinbuchstaben-Hexzeichen), `collectionId` (32 Kleinbuchstaben-Hexzeichen) und `active` (Boolean). Maximale Dateigröße: 1 MiB. Fehlende oder beschädigte Register und widersprüchliche Zuordnungen sind Betriebsfehler; es gibt keinen Rückfall auf alte Anmeldedaten. Die Zuordnung wird bei jedem Aufruf neu gelesen. Änderungen als vollständigen Snapshot im selben Verzeichnis atomar ersetzen, nicht die vorhandene Datei überschreiben.
+
+### Bedienung
+
+```sh
+php bin/collection-credentials.php init /privat/hazuri/registry.json
+php bin/collection-credentials.php issue /privat/hazuri/registry.json alice
+php bin/collection-credentials.php issue /privat/hazuri/registry.json alice COLLECTION_ID
+php bin/collection-credentials.php list /privat/hazuri/registry.json alice COLLECTION_ID
+php bin/collection-credentials.php revoke /privat/hazuri/registry.json alice COLLECTION_ID TOKEN_ID
+```
+
+Das direkte Elternverzeichnis muss vorab privat angelegt sein (z. B. `0700`). Admin-Aufrufe müssen denselben Registry-Pfad verwenden; die dauerhafte `.lock`-Datei darf nicht gelöscht oder ausgetauscht werden. Änderungen erfolgen unter exklusiver Sperre über eine private temporäre Datei und atomare Umbenennung. `init` überschreibt nichts. `issue` ohne Sammlungs-ID legt nur eine neue Identität im Register an, noch keinen Datenspeicher. Mit Sammlungs-ID erzeugt es ein zusätzliches Token für denselben Benutzer. `list` und `revoke` verwenden die Verwaltungs-ID `tokenId`, nicht den API-Token oder den gespeicherten Token-Hash.
+
+Nur `issue` gibt den Klartext-Token über stdout aus. Ausgabe nicht protokollieren und nicht in Shell-Argumente übernehmen. Bei verlorener Ausgabe zuerst mit `list` prüfen und den ungenutzten Token widerrufen, statt blind erneut auszustellen. Das private Register mit sichern; ein Restore eines älteren Snapshots kann Widerrufe rückgängig machen, daher vor Wiederfreigabe abgleichen.
 
 ## Migration aus V1
 
@@ -24,4 +42,4 @@ Jede Sammlung erhält eine stabile, zufällig erzeugte ID. Ein Benutzer kann meh
 - **London:** Ungültiger oder widerrufener Token erreicht weder Annahme noch Suche. Die Annahme ruft keinen SQLite-Schreibadapter auf. Ein fehlgeschlagener Trockenlauf publiziert keine Zuordnung.
 - **Integration:** V1-Fixtures mit allen Inbox-Zuständen und SQLite migrieren; unbekannte Schemata, Kollisionen und Abbruch vor Umschaltung prüfen. Import und Restore auf echter SQLite-Datenbank, inkl. Erhalt neuer Einträge im Rückweg, prüfen.
 
-Nächster Umsetzungsschritt: einen explizit konfigurierten, privaten Datei-Adapter für die Token-Zuordnung implementieren und separat testen. HTTP-Anbindung und manuelle Migration folgen getrennt; der V1-Stand bleibt unverändert.
+Nächster Umsetzungsschritt: den Sammlungskontext getrennt von V1 durch HTTP-Authentifizierung, Annahme und Suche führen. Die manuelle Migration bleibt ein eigener Schritt; bis zur ausdrücklichen Umschaltung bleibt V1 aktiv.
