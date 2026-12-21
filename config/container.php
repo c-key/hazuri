@@ -2,6 +2,11 @@
 declare(strict_types=1);
 
 use App\Application\ImportUrlsService;
+use App\Application\ResolveCollectionContext;
+use App\Infrastructure\Http\Action\SearchAction;
+use App\Infrastructure\Http\Middleware\CollectionAuthMiddleware;
+use App\Infrastructure\Persistence\FileCollectionCredentialLookup;
+use App\Infrastructure\Persistence\Sqlite\Query\SearchUris;
 use App\Application\SaveUrlService;
 use App\Application\UrlFileCollector;
 use App\Config\AppConfig;
@@ -100,7 +105,13 @@ return [
     ApiTokenAuthenticator::class    => autowire(),
     ApiTokenAuthMiddleware::class   => autowire(),
     SaveUrlService::class           => autowire(),
-    SaveUrlAction::class            => autowire(),
+    SaveUrlAction::class            => factory(static fn (ContainerInterface $c): SaveUrlAction => new SaveUrlAction(
+        $c->get(SaveUrlService::class),
+        $c->get(AppConfig::class)->collectionRegistryPath === null ? null : $c->get(UrlRepository::class),
+    )),
+    SearchAction::class => factory(static fn (ContainerInterface $c): SearchAction => new SearchAction(
+        $c->get(SearchUris::class), $c->get(AppConfig::class)->collectionRegistryPath !== null,
+    )),
     ImportUrlsService::class        => factory(static fn (ContainerInterface $c): ImportUrlsService
         => new ImportUrlsService(
             $c->get(AppConfig::class)->storageDir(),
@@ -110,16 +121,19 @@ return [
                 $c->get(AppConfig::class)->storageDir(),
                 $c->get(LoggerInterface::class),
                 $c->get(AppConfig::class)
-            )
+            ),
+            $c->get(AppConfig::class)->collectionRegistryPath === null ? null : $c->get(UrlStore::class),
         )),
 
     // --- Routing ---------------------------------------------------------
     Router::class => factory(static function (ContainerInterface $c): Router {
         $router = new Router();
-        $router->map('POST', '/users/{username}/urls', $c->get(SaveUrlAction::class))
-               ->middleware($c->get(ApiTokenAuthMiddleware::class));
-        $router->map('POST', '/users/{username}/search', $c->get(App\Infrastructure\Http\Action\SearchAction::class))
-               ->middleware($c->get(ApiTokenAuthMiddleware::class));
+        $registry = $c->get(AppConfig::class)->collectionRegistryPath;
+        $auth = $registry === null
+            ? $c->get(ApiTokenAuthMiddleware::class)
+            : new CollectionAuthMiddleware(new ResolveCollectionContext(new FileCollectionCredentialLookup($registry)));
+        $router->map('POST', '/users/{username}/urls', $c->get(SaveUrlAction::class))->middleware($auth);
+        $router->map('POST', '/users/{username}/search', $c->get(SearchAction::class))->middleware($auth);
         return $router;
     }),
 ];

@@ -35,6 +35,22 @@ final readonly class InsertUri
 
     public function execute(string $user, string $token, Url $url, UriParts $parts): bool
     {
+        $id = $this->insert($url, $parts);
+        $link = $this->db->prepare('INSERT INTO user_urls(user_hash,token_hash,url_id) VALUES (?,?,?) ON CONFLICT(user_hash,token_hash,url_id) DO NOTHING');
+        $link->execute([$user, $token, $id]);
+        return $link->rowCount() === 1;
+    }
+
+    public function executeForCollection(string $collectionId, Url $url, UriParts $parts): bool
+    {
+        $id = $this->insert($url, $parts);
+        $link = $this->db->prepare('INSERT INTO collection_urls(collection_id,url_id) VALUES (?,?) ON CONFLICT(collection_id,url_id) DO NOTHING');
+        $link->execute([$collectionId, $id]);
+        return $link->rowCount() === 1;
+    }
+
+    private function insert(Url $url, UriParts $parts): int
+    {
         $host = $parts->host === null ? null : HostParts::from($parts->host);
         $scheme = $this->id('INSERT INTO schemes(name) VALUES (?) ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id', $parts->scheme);
         $hostId = $host ? $this->hostId($host) : null;
@@ -42,8 +58,6 @@ final readonly class InsertUri
             $url->hash(), $parts->scheme, $host?->subdomains ?? '', $host?->domain ?? $host?->name ?? '', $host?->suffix ?? '', $parts->legacyPath());
         $this->db->prepare('INSERT INTO uris(url_id,original_uri,scheme_id,host_id,port,path,query,fragment) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(url_id) DO NOTHING')
             ->execute([$id, $url->value(), $scheme, $hostId, $parts->port, $parts->path, $parts->query, $parts->fragment]);
-        $link = $this->db->prepare('INSERT INTO user_urls(user_hash,token_hash,url_id) VALUES (?,?,?) ON CONFLICT(user_hash,token_hash,url_id) DO NOTHING');
-        $link->execute([$user, $token, $id]);
-        return $link->rowCount() === 1;
+        return $id;
     }
 }

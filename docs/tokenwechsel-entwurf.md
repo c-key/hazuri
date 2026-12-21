@@ -1,6 +1,6 @@
 # Entwurf: Tokenwechsel ohne neue Sammlung
 
-Status: Sammlungskontext, Authentifizierungsvertrag, lesender Datei-Adapter und administrative CLI sind auf `feature/collection-identity` implementiert. Noch keine HTTP-Anbindung, keine Migration und keine Änderung am V1-Speicher.
+Status: Auf `feature/collection-identity` sind Registry-CLI, HTTP-Authentifizierung, dateibasierte Annahme, CLI-Import und Suche im opt-in Sammlungsmodus implementiert. V1 bleibt der Standard. Bestehende Daten werden nicht automatisch migriert.
 
 ## Ziel und Grenzen
 
@@ -32,14 +32,23 @@ Nur `issue` gibt den Klartext-Token über stdout aus. Ausgabe nicht protokollier
 
 ## Migration aus V1
 
+Noch nicht für Bestandsinstallationen umschalten: Dieser Ablauf ist ein Entwurf, kein verfügbares Werkzeug.
+
 1. Nur manuell und zunächst im Trockenlauf: alte Benutzer-/Token-Hashpaare inventarisieren, Ziel-IDs und Zuordnung überprüfen und Konflikte melden. Klartext-Tokens sind für die Bestandsaufnahme nicht erforderlich. Mehrere alte Sammlungen desselben Benutzers niemals automatisch zusammenführen; Standard ist 1:1.
 2. Annahme und Cron anhalten, laufende Prozesse abwarten, vollständiges Backup erstellen und Wiederherstellung verifizieren. Inbox-Zustände einschließlich `.done`, `.processing` und `.invalid` erhalten. SQLite konsistent sichern und die bestehende Zuordnung der Zeilen auf die neue Sammlungsidentität übertragen; ein bloßes Umbenennen der Verzeichnisse genügt nicht.
 3. Neue Struktur getrennt aufbauen. Anzahl und Identität der Einträge, Duplikaterkennung, Suche, Tokenbindung und Wiederanlauf prüfen. Erst nach manueller Freigabe umschalten; alten Stand unverändert aufbewahren. Bei Abbruch vor dem Umschalten bleibt V1 aktiv. Nach Umschalten sind neue Einträge separat zu sichern; ein Rückweg darf sie nicht still verwerfen.
 
-## Testplan vor Implementierung
+## Testabdeckung und offene Prüfungen
 
 - **Classic:** Zwei Tokens sehen dieselben importierten Daten. Nach Rotation bleiben Inbox, Suche und Duplikaterkennung gleich. Verschiedene Sammlungen bleiben getrennt.
 - **London:** Ungültiger oder widerrufener Token erreicht weder Annahme noch Suche. Die Annahme ruft keinen SQLite-Schreibadapter auf. Ein fehlgeschlagener Trockenlauf publiziert keine Zuordnung.
 - **Integration:** V1-Fixtures mit allen Inbox-Zuständen und SQLite migrieren; unbekannte Schemata, Kollisionen und Abbruch vor Umschaltung prüfen. Import und Restore auf echter SQLite-Datenbank, inkl. Erhalt neuer Einträge im Rückweg, prüfen.
 
-Nächster Umsetzungsschritt: den Sammlungskontext getrennt von V1 durch HTTP-Authentifizierung, Annahme und Suche führen. Die manuelle Migration bleibt ein eigener Schritt; bis zur ausdrücklichen Umschaltung bleibt V1 aktiv.
+## Sammlungsmodus für eine neue Installation
+
+1. Register initialisieren und ein Token ausstellen. Das Register außerhalb des Webroots halten; HTTP muss es lesen können.
+2. Für die ausgegebene ID das Verzeichnis `<storage_dir>/collection-<ID>` manuell mit privaten Rechten (z. B. `0700`) anlegen. HTTP und CLI-Import benötigen passenden Zugriff. HTTP legt nur die Inbox innerhalb einer vorhandenen Sammlung an; der Import erzeugt dort die SQLite-Datei.
+3. In `config/config.php` `collection_registry_path` auf den absoluten Registerpfad setzen. Bei aktivierter Container-Kompilierung den generierten DI-Cache vor dem Neustart neu erstellen lassen. HTTP und CLI müssen dieselbe Konfiguration verwenden. Der Modus akzeptiert keine V1-Zugangsdaten als Fallback, und der Import scannt keine V1-Inboxen.
+4. Beim Wechsel ein neues Token für dieselbe ID ausstellen, Clients umstellen und dann das alte Token widerrufen. Pfade und importierte URIs bleiben gleich.
+
+Für Bestandsinstallationen zuerst den oben beschriebenen Migrationsablauf umsetzen und prüfen.

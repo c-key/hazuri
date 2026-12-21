@@ -4,12 +4,12 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Config\AppConfig;
-use App\Domain\Model\{ApiToken, Url, Username};
-use App\Domain\Port\{DuplicateUrl, UrlRepository};
+use App\Domain\Model\{ApiToken, CollectionContext, Url, Username};
+use App\Domain\Port\{CollectionInbox, DuplicateUrl, UrlRepository};
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 
-final class FileSystemUrlRepository implements UrlRepository
+final class FileSystemUrlRepository implements UrlRepository, CollectionInbox
 {
     private readonly AppConfig $config;
 
@@ -28,8 +28,12 @@ final class FileSystemUrlRepository implements UrlRepository
 
     private function directory(Username $user, ApiToken $token): string
     {
+        return $this->inbox($this->config->userDir($user->hash(), $token->hash()));
+    }
+
+    private function inbox(string $dir): string
+    {
         $name = $this->config->urlsSubdir();
-        $dir = $this->config->userDir($user->hash(), $token->hash());
         $inbox = $dir . DIRECTORY_SEPARATOR . $name;
         if ($name === '.' || $name === '..' || strpbrk($name, '/\\') !== false || is_link($dir) || is_link($inbox)) {
             throw new RuntimeException('Invalid inbox path');
@@ -40,7 +44,12 @@ final class FileSystemUrlRepository implements UrlRepository
     #[\Override]
     public function exists(Username $user, ApiToken $token, Url $url): bool
     {
-        $path = $this->directory($user, $token) . DIRECTORY_SEPARATOR . $url->hash();
+        return $this->existsIn($this->directory($user, $token), $url);
+    }
+
+    private function existsIn(string $dir, Url $url): bool
+    {
+        $path = $dir . DIRECTORY_SEPARATOR . $url->hash();
         if (file_exists($path . '.invalid') || is_link($path . '.invalid')) {
             throw new RuntimeException('Inbox entry needs review');
         }
@@ -59,8 +68,18 @@ final class FileSystemUrlRepository implements UrlRepository
     #[\Override]
     public function save(Username $user, ApiToken $token, Url $url): \App\Shared\Result\Result
     {
-        $dir = $this->directory($user, $token);
-        if ($this->requireAccount) {
+        return $this->saveIn($this->directory($user, $token), $url, $this->requireAccount);
+    }
+
+    #[\Override]
+    public function saveForCollection(CollectionContext $context, Url $url): \App\Shared\Result\Result
+    {
+        return $this->saveIn($this->inbox($this->config->collectionDir($context->collectionId)), $url, true);
+    }
+
+    private function saveIn(string $dir, Url $url, bool $requireAccount): \App\Shared\Result\Result
+    {
+        if ($requireAccount) {
             // Never recreate a revoked account through recursive mkdir.
             if (!is_dir(dirname($dir)) || (!is_dir($dir) && !@mkdir($dir, 0700, false) && !is_dir($dir))) {
                 throw new RuntimeException('Account unavailable');
@@ -79,7 +98,7 @@ final class FileSystemUrlRepository implements UrlRepository
                 throw new RuntimeException('Cannot lock inbox');
             }
             clearstatcache();
-            if ($this->exists($user, $token, $url)) {
+            if ($this->existsIn($dir, $url)) {
                 return \App\Shared\Result\Result::failure(DuplicateUrl::AlreadyExists);
             }
             $this->publish($root, $dir . DIRECTORY_SEPARATOR . $url->hash(), $url->value());

@@ -5,6 +5,9 @@ namespace App\Infrastructure\Http\Action;
 
 use App\Application\SaveUrlService;
 use App\Domain\Model\ApiToken;
+use App\Domain\Model\CollectionContext;
+use App\Domain\Port\CollectionInbox;
+use App\Infrastructure\Http\Middleware\CollectionAuthMiddleware;
 use App\Domain\Model\Url;
 use App\Domain\Model\Username;
 use InvalidArgumentException;
@@ -24,13 +27,15 @@ use Throwable;
  */
 final class SaveUrlAction implements RequestHandlerInterface
 {
-    public function __construct(private SaveUrlService $service) {}
+    public function __construct(private SaveUrlService $service, private ?CollectionInbox $collectionInbox = null) {}
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $rawUsername = (string)($request->getAttribute('username') ?? '');
         $token       = $request->getAttribute('apiToken');
-        if (!$token instanceof ApiToken) {
+        $context = $request->getAttribute(CollectionAuthMiddleware::class);
+        $collectionMode = $this->collectionInbox !== null;
+        if ($collectionMode ? !($context instanceof CollectionContext) : !($token instanceof ApiToken)) {
             return $this->json(401, ['error' => 'Unauthorized']);
         }
 
@@ -62,14 +67,16 @@ final class SaveUrlAction implements RequestHandlerInterface
             return $this->json(400, ['error' => $error->value]);
         }
         try {
-            $username = new Username($rawUsername);
+            $username = $collectionMode ? null : new Username($rawUsername);
             $url = new Url($input);
         } catch (InvalidArgumentException $e) {
             return $this->json(400, ['error' => $e->getMessage()]);
         }
 
         try {
-            $created = $this->service->save($username, $token, $url);
+            $created = $collectionMode
+                ? $this->collectionInbox->saveForCollection($context, $url)
+                : $this->service->save($username, $token, $url);
         } catch (Throwable) {
             return $this->json(500, ['error' => 'Internal error']);
         }
@@ -87,7 +94,7 @@ final class SaveUrlAction implements RequestHandlerInterface
     {
         return new Response(
             $status,
-            ['Content-Type' => 'application/json; charset=utf-8'],
+            ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'no-store'],
             json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
         );
     }

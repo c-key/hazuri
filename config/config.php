@@ -11,5 +11,7 @@ declare(strict_types=1);
 $storageDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'storage';
 
 return [
+    // Opt-in only for an explicitly provisioned collection installation; see docs/tokenwechsel-entwurf.md.
+    // 'collection_registry_path' => '/private/hazuri/registry.json',
     'storage_dir' => $storageDir,
 ];

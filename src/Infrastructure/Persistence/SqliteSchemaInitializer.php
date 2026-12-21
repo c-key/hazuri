@@ -9,6 +9,14 @@ use RuntimeException;
 
 final class SqliteSchemaInitializer
 {
+    public function initializeCollection(PDO $pdo): void
+    {
+        $this->initialize($pdo);
+        $pdo->exec('CREATE TABLE IF NOT EXISTS collection_urls (
+            collection_id TEXT NOT NULL, url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
+            PRIMARY KEY (collection_id, url_id))');
+    }
+
     public function initialize(PDO $pdo): void
     {
         $runner = new MigrationRunner();

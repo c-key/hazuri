@@ -4,11 +4,12 @@ declare(strict_types=1);
 namespace App\Application;
 
 use App\Config\AppConfig;
+use App\Domain\Model\CollectionId;
 use Psr\Log\LoggerInterface;
 use Traversable;
 
 /** Lazy inbox scan. Recovery requires the exclusive CLI import lock.
- * @implements \IteratorAggregate<int, UrlFile>
+ * @implements \IteratorAggregate<int, UrlFile|CollectionUrlFile>
  */
 final class UrlFileCollector implements \IteratorAggregate
 {
@@ -33,7 +34,7 @@ final class UrlFileCollector implements \IteratorAggregate
         return $this->scan(INF);
     }
 
-    /** @return \Generator<int, UrlFile> */
+    /** @return \Generator<int, UrlFile|CollectionUrlFile> */
     public function scan(float $deadline): \Generator
     {
         $this->users = 0;
@@ -45,11 +46,13 @@ final class UrlFileCollector implements \IteratorAggregate
         // Rotate the starting collection between locked CLI runs, even if a
         // single large inbox consumes the entire time budget. No open handles
         // per user and no list of URI files in memory.
-        $cursor = $base . '/.import-cursor';
+        $collectionMode = $this->config->collectionRegistryPath !== null;
+        $cursor = $base . ($collectionMode ? '/.collection-import-cursor' : '/.import-cursor');
+        $pattern = $collectionMode ? '/\Acollection-([a-f0-9]{32})\z/' : '/\A([a-f0-9]{64})_([a-f0-9]{64})\z/';
         $last = !is_link($cursor) && is_file($cursor) ? @file_get_contents($cursor, false, null, 0, 130) : false;
         $first = true;
-        foreach ($this->rotatedNames($base, $deadline, $last ?: '') as $entry) {
-            if (!preg_match('/^([a-f0-9]{64})_([a-f0-9]{64})$/D', $entry, $matches) || !is_dir($base . '/' . $entry)) {
+        foreach ($this->rotatedNames($base, $deadline, $last ?: '', $pattern) as $entry) {
+            if (!preg_match($pattern, $entry, $matches) || is_link($base . '/' . $entry) || !is_dir($base . '/' . $entry)) {
                 continue;
             }
             if ($first && is_finite($deadline)) {
@@ -61,7 +64,10 @@ final class UrlFileCollector implements \IteratorAggregate
                 }
             }
             ++$this->users;
-            $dir = $this->config->urlsDir($matches[1], $matches[2]);
+            $id = $collectionMode ? new CollectionId($matches[1]) : null;
+            $dir = $id === null
+                ? $this->config->urlsDir($matches[1], $matches[2])
+                : $this->config->collectionDir($id) . '/' . $this->config->urlsSubdir();
             if (is_link($dir) || !is_dir($dir)) {
                 continue;
             }
@@ -83,17 +89,17 @@ final class UrlFileCollector implements \IteratorAggregate
                     }
                     continue;
                 }
-                yield new UrlFile($matches[1], $matches[2], $path);
+                yield $id === null ? new UrlFile($matches[1], $matches[2], $path) : new CollectionUrlFile($id, $path);
             }
         }
     }
 
-    private function rotatedNames(string $base, float $deadline, string $last): Traversable
+    private function rotatedNames(string $base, float $deadline, string $last, string $pattern): Traversable
     {
         // Stable key order independent of the filesystem's directory order.
         $entries = [];
         foreach ($this->names($base, $deadline) as $entry) {
-            if (preg_match('/^[a-f0-9]{64}_[a-f0-9]{64}$/D', $entry)) {
+            if (preg_match($pattern, $entry)) {
                 $entries[] = $entry;
             }
         }

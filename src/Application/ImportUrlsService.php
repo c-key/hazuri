@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Application;
 
 use App\Domain\Model\Url;
+use App\Domain\Port\CollectionUrlStore;
 use App\Domain\Port\UrlStore;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -15,7 +16,13 @@ final readonly class ImportUrlsService
     private LoggerInterface $logger;
     private UrlFileCollector $collector;
 
-    public function __construct(string $baseDir, private UrlStore $store, ?LoggerInterface $logger = null, ?UrlFileCollector $collector = null)
+    public function __construct(
+        string $baseDir,
+        private UrlStore $store,
+        ?LoggerInterface $logger = null,
+        ?UrlFileCollector $collector = null,
+        private ?CollectionUrlStore $collectionStore = null,
+    )
     {
         $this->logger = $logger ?? new NullLogger();
         $this->collector = $collector ?? new UrlFileCollector($baseDir, $this->logger);
@@ -47,7 +54,7 @@ final readonly class ImportUrlsService
         return $stats;
     }
 
-    private function importFile(UrlFile $file, ImportStats $stats): void
+    private function importFile(UrlFile|CollectionUrlFile $file, ImportStats $stats): void
     {
         $path = $file->path();
         $processing = $path . UrlFileCollector::EXT_PROCESSING;
@@ -82,7 +89,9 @@ final readonly class ImportUrlsService
             return;
         }
         try {
-            $inserted = $this->store->storeByHash($file->userHash(), $file->tokenHash(), $url);
+            $inserted = $file instanceof CollectionUrlFile
+                ? ($this->collectionStore ?? throw new \LogicException('Collection store not configured'))->storeForCollection($file->collectionId, $url)
+                : $this->store->storeByHash($file->userHash(), $file->tokenHash(), $url);
         } catch (\Throwable) {
             $stats->incFailed();
             $this->logger->error('Cannot store URI; pending retry');

@@ -3,13 +3,13 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Config\AppConfig;
-use App\Domain\Model\{ApiToken,Url,Username};
-use App\Domain\Port\UrlStore;
+use App\Domain\Model\{ApiToken,CollectionId,Url,Username};
+use App\Domain\Port\{CollectionUrlStore, UrlStore};
 use App\Infrastructure\Persistence\Sqlite\Command\InsertUri;
 use PDO;
 use Psr\Log\LoggerInterface;
 
-final class SqliteUrlStore implements UrlStore
+final class SqliteUrlStore implements UrlStore, CollectionUrlStore
 {
     private ?PDO $connection = null;
     private readonly AppConfig $config;
@@ -36,9 +36,22 @@ final class SqliteUrlStore implements UrlStore
     {
         $parts = ($this->urlProcessor ?? new UrlProcessor())->parse($url->value());
         $db = $this->pdoFor($userHash, $tokenHash);
+        return $this->storeIn($db, static fn (InsertUri $insert): bool => $insert->execute($userHash, $tokenHash, $url, $parts));
+    }
+
+    #[\Override]
+    public function storeForCollection(CollectionId $id, Url $url): bool
+    {
+        $parts = ($this->urlProcessor ?? new UrlProcessor())->parse($url->value());
+        $db = $this->openDatabase($this->config->collectionDir($id), true);
+        return $this->storeIn($db, static fn (InsertUri $insert): bool => $insert->executeForCollection($id->value, $url, $parts));
+    }
+
+    private function storeIn(PDO $db, callable $write): bool
+    {
         $db->beginTransaction();
         try {
-            $created = (new InsertUri($db))->execute($userHash, $tokenHash, $url, $parts);
+            $created = $write(new InsertUri($db));
             $db->commit();
             return $created;
         } catch (\Throwable $error) {
@@ -56,8 +69,12 @@ final class SqliteUrlStore implements UrlStore
         if (!preg_match('/^[a-f0-9]{64}_[a-f0-9]{64}$/D', $userHash . '_' . $tokenHash)) {
             throw new \InvalidArgumentException('Invalid storage key');
         }
-        $dir = $this->config->userDir($userHash, $tokenHash);
-        $path = $this->config->dbPath($userHash, $tokenHash);
+        return $this->openDatabase($this->config->userDir($userHash, $tokenHash));
+    }
+
+    private function openDatabase(string $dir, bool $collection = false): PDO
+    {
+        $path = $dir . '/' . $this->config->dbFilename();
         clearstatcache(true, $dir);
         if (($this->requireAccount && !is_dir($dir)) || is_link($this->config->storageDir()) || is_link($dir) || is_link($path)) {
             throw new \RuntimeException('Refusing linked storage');
@@ -70,7 +87,11 @@ final class SqliteUrlStore implements UrlStore
             throw new \RuntimeException('Cannot create storage');
         }
         $db = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_TIMEOUT => 1]);
-        ($this->schemaInitializer ?? new SqliteSchemaInitializer())->initialize($db);
+        if ($collection) {
+            ($this->schemaInitializer ?? new SqliteSchemaInitializer())->initializeCollection($db);
+        } else {
+            ($this->schemaInitializer ?? new SqliteSchemaInitializer())->initialize($db);
+        }
         $this->databasePath = $path;
         return $this->connection = $db;
     }

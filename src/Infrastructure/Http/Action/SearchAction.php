@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Http\Action;
 
-use App\Domain\Model\{Username, ApiToken};
+use App\Domain\Model\{Username, ApiToken, CollectionContext};
+use App\Infrastructure\Http\Middleware\CollectionAuthMiddleware;
 use App\Infrastructure\Persistence\Sqlite\Query\SearchUris;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\{ServerRequestInterface, ResponseInterface};
@@ -11,13 +12,14 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class SearchAction implements RequestHandlerInterface
 {
-    public function __construct(private SearchUris $search) {}
+    public function __construct(private SearchUris $search, private bool $collectionMode = false) {}
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $headers = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
-        $token = $request->getAttribute('apiToken');
-        if (!$token instanceof ApiToken) {
+        $token = $this->collectionMode ? null : $request->getAttribute('apiToken');
+        $context = $this->collectionMode ? $request->getAttribute(CollectionAuthMiddleware::class) : null;
+        if ($this->collectionMode ? !($context instanceof CollectionContext) : !($token instanceof ApiToken)) {
             return new Response(401, $headers, '{}');
         }
         $query = $request->getHeaderLine('X-Search');
@@ -31,8 +33,9 @@ final readonly class SearchAction implements RequestHandlerInterface
             return new Response(400, $headers, '{}');
         }
         try {
-            $user = new Username((string) $request->getAttribute('username'));
-            $rows = $this->search->page($user, $token, $text, (int) $page);
+            $rows = $this->collectionMode
+                ? $this->search->pageForCollection($context, $text, (int) $page)
+                : $this->search->page(new Username((string) $request->getAttribute('username')), $token, $text, (int) $page);
             return new Response(200, $headers, json_encode([
                 'items' => array_slice($rows, 0, 25), 'more' => count($rows) > 25,
             ], JSON_THROW_ON_ERROR));

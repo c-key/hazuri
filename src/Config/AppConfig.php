@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Config;
 
+use App\Domain\Model\CollectionId;
 use InvalidArgumentException;
 
 /**
@@ -43,8 +44,12 @@ final class AppConfig
         string $storageDir,
         ?string $logDir = null,
         string $urlsSubdir = self::DEFAULT_URLS_SUBDIR,
-        string $dbFilename = self::DEFAULT_DB_FILENAME
+        string $dbFilename = self::DEFAULT_DB_FILENAME,
+        public readonly ?string $collectionRegistryPath = null,
     ) {
+        if ($collectionRegistryPath !== null && (!str_starts_with($collectionRegistryPath, '/') || str_contains($collectionRegistryPath, "\0"))) {
+            throw new InvalidArgumentException('collection_registry_path must be absolute');
+        }
         $storageDir = rtrim($storageDir, DIRECTORY_SEPARATOR . '/');
         if ($storageDir === '') {
             throw new InvalidArgumentException('storage_dir must not be empty');
@@ -94,7 +99,16 @@ final class AppConfig
             ? $config['db_filename']
             : self::DEFAULT_DB_FILENAME;
 
-        return new self($config['storage_dir'], $logDir, $urlsSubdir, $dbFilename);
+        $registry = $config['collection_registry_path'] ?? null;
+        if ($registry !== null && !is_string($registry)) {
+            throw new InvalidArgumentException('Invalid collection_registry_path');
+        }
+        return new self($config['storage_dir'], $logDir, $urlsSubdir, $dbFilename, $registry);
+    }
+
+    public function collectionDir(CollectionId $id): string
+    {
+        return $this->storageDir . '/collection-' . $id->value;
     }
 
     public function storageDir(): string

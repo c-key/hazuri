@@ -149,6 +149,76 @@ final class BootstrapTest extends TestCase
         self::assertJsonStringEqualsJsonString('{"items":["tel:+491234;ext=12"],"more":false}', (string) $response->getBody());
     }
 
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    public function testCollectionModePreservesDataAcrossTokenRotation(): void
+    {
+        $private = $this->projectDir . '/private';
+        mkdir($private, 0700);
+        $registry = $private . '/registry.json';
+        $storage = $this->projectDir . '/storage';
+        file_put_contents($this->projectDir . '/config/config.php', '<?php return ' . var_export([
+            'storage_dir' => $storage,
+            'collection_registry_path' => $registry,
+        ], true) . ';');
+
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($registry);
+        $admin->initialize();
+        $alice = new \App\Domain\Model\Username('alice');
+        $old = $admin->issue($alice);
+        $replacement = $admin->issue($alice, $old['collectionId']);
+        $separate = $admin->issue($alice);
+        $legacy = $storage . '/' . $alice->hash() . '_' . hash('sha256', 'legacy-fixture');
+        mkdir($legacy . '/urls', 0700, true);
+
+        $container = (new Bootstrap($this->projectDir, true))->buildContainer();
+        $config = $container->get(AppConfig::class);
+        $router = $container->get(Router::class);
+        $root = $config->collectionDir($old['collectionId']);
+        $uri = 'https://example.org/shared-by-rotated-tokens';
+        $hash = hash('sha256', $uri);
+        file_put_contents($legacy . '/urls/' . $hash, $uri);
+        $body = json_encode(['url' => $uri], JSON_THROW_ON_ERROR);
+        $send = static function (string $route, string $token, string $body = '', string $username = 'alice') use ($router): \Psr\Http\Message\ResponseInterface {
+            return $router->dispatch(new \Nyholm\Psr7\ServerRequest(
+                'POST', '/users/' . $username . '/' . $route, ['Authorization' => 'Bearer ' . $token], $body,
+            ));
+        };
+        $oldToken = $old['token']->value();
+        $newToken = $replacement['token']->value();
+        $separateToken = $separate['token']->value();
+        self::assertSame(401, $send('urls', 'legacy-fixture', $body)->getStatusCode());
+        self::assertSame(401, $send('search', $newToken, username: 'bob')->getStatusCode());
+        self::assertSame(500, $send('urls', $oldToken, $body)->getStatusCode());
+        self::assertDirectoryDoesNotExist($root);
+        mkdir($root, 0700);
+        self::assertSame(201, $send('urls', $oldToken, $body)->getStatusCode());
+        self::assertSame(409, $send('urls', $newToken, $body)->getStatusCode());
+        self::assertFileDoesNotExist($root . '/db.sqlite');
+        self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $newToken)->getBody());
+
+        $admin->revoke($alice, $old['collectionId'], $old['tokenId']);
+        self::assertSame(401, $send('urls', $oldToken, $body)->getStatusCode());
+        self::assertSame(401, $send('search', $oldToken)->getStatusCode());
+        self::assertSame(1, $container->get(ImportUrlsService::class)->import()->imported());
+        self::assertFileExists($legacy . '/urls/' . $hash);
+        self::assertFileExists($root . '/urls/' . $hash . '.done');
+        self::assertSame(409, $send('urls', $newToken, $body)->getStatusCode());
+        $result = $send('search', $newToken);
+        self::assertSame(200, $result->getStatusCode());
+        self::assertSame('no-store', $result->getHeaderLine('Cache-Control'));
+        self::assertSame(['items' => [$uri], 'more' => false], json_decode((string) $result->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        // Even a copy of the other collection's database must not expose its rows.
+        $separateDir = $config->collectionDir($separate['collectionId']);
+        mkdir($separateDir, 0700);
+        $snapshot = new \PDO('sqlite:' . $root . '/db.sqlite');
+        $snapshot->exec('VACUUM INTO ' . $snapshot->quote($separateDir . '/db.sqlite'));
+        self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken)->getBody());
+
+        self::assertTrue(rename($registry, $registry . '.offline'));
+        self::assertSame(503, $send('search', $newToken)->getStatusCode());
+        self::assertSame(503, $send('urls', 'legacy-fixture', $body)->getStatusCode());
+    }
+
     public function testCollectionAcceptanceFromIntakeToPaginatedSearch(): void
     {
         $container = (new Bootstrap($this->projectDir))->buildContainer();
