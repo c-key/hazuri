@@ -1,19 +1,25 @@
 const assert = require('node:assert/strict');
-const { createHash, randomBytes } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
+const { resolve } = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium, expect } = require('@playwright/test');
 
 // Run in a disposable checkout against that checkout's local dev server.
 const origin = 'http://127.0.0.1:8080';
 const user = `browser-${randomBytes(8).toString('hex')}`;
-const token = randomBytes(32).toString('hex');
-const hash = value => createHash('sha256').update(value).digest('hex');
 
 async function main() {
     // Refuse to run against an existing inbox: the CLI imports all collections.
     mkdirSync('storage', { mode: 0o700 });
-    mkdirSync(`storage/${hash(user)}_${hash(token)}`, { mode: 0o700 });
+    // The test uses the same default registry and provisioning CLI as V1.
+    mkdirSync('storage/credentials', { mode: 0o700 });
+    const registry = resolve('storage/credentials/registry.json');
+    const credentials = (...args) => execFileSync('php', ['bin/collection-credentials.php', ...args], { encoding: 'utf8' });
+    credentials('init', registry);
+    const { token, collectionId } = JSON.parse(credentials('issue', registry, user));
+    assert.match(collectionId, /^[a-f0-9]{32}$/);
+    mkdirSync(`storage/collection-${collectionId}`, { mode: 0o700 });
     const browser = await chromium.launch();
     try {
         for (const [width, height] of [[320, 720], [1280, 900]]) {

@@ -152,14 +152,11 @@ final class BootstrapTest extends TestCase
     #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
     public function testCollectionModePreservesDataAcrossTokenRotation(): void
     {
-        $private = $this->projectDir . '/private';
+        $storage = $this->projectDir . '/storage';
+        $private = $storage . '/credentials';
         mkdir($private, 0700);
         $registry = $private . '/registry.json';
-        $storage = $this->projectDir . '/storage';
-        file_put_contents($this->projectDir . '/config/config.php', '<?php return ' . var_export([
-            'storage_dir' => $storage,
-            'collection_registry_path' => $registry,
-        ], true) . ';');
+        self::assertTrue(copy(dirname(__DIR__) . '/config/config.php', $this->projectDir . '/config/config.php'));
 
         $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($registry);
         $admin->initialize();
@@ -221,16 +218,24 @@ final class BootstrapTest extends TestCase
 
     public function testCollectionAcceptanceFromIntakeToPaginatedSearch(): void
     {
+        self::assertTrue(copy(dirname(__DIR__) . '/config/config.php', $this->projectDir . '/config/config.php'));
+        $private = $this->projectDir . '/storage/credentials';
+        mkdir($private, 0700);
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($private . '/registry.json');
+        $admin->initialize();
         $container = (new Bootstrap($this->projectDir))->buildContainer();
         $config = $container->get(AppConfig::class);
         $router = $container->get(Router::class);
+        $tokens = [];
         foreach (['alice', 'bob'] as $user) {
-            mkdir($config->userDir(hash('sha256', $user), hash('sha256', 'fixture-' . $user)), 0700);
+            $issued = $admin->issue(new \App\Domain\Model\Username($user));
+            mkdir($config->collectionDir($issued['collectionId']), 0700);
+            $tokens[$user] = $issued['token']->value();
         }
-        $request = static function (string $user, string $action, array $headers = [], string $body = '') use ($router): \Psr\Http\Message\ResponseInterface {
+        $request = static function (string $user, string $action, array $headers = [], string $body = '') use ($router, $tokens): \Psr\Http\Message\ResponseInterface {
             return $router->dispatch(new \Nyholm\Psr7\ServerRequest(
                 'POST', '/users/' . $user . '/' . $action,
-                $headers + ['Authorization' => 'Bearer fixture-' . $user], $body,
+                $headers + ['Authorization' => 'Bearer ' . $tokens[$user]], $body,
             ));
         };
         $read = static function (\Psr\Http\Message\ResponseInterface $response): array {
@@ -258,7 +263,7 @@ final class BootstrapTest extends TestCase
         self::assertEqualsCanonicalizing($submitted, array_merge($first['items'], $second['items']));
         self::assertSame($first, $read($request('alice', 'search', $filter + ['X-Page' => '1'])));
         self::assertSame(['items' => [], 'more' => false], $read($request('bob', 'search', $filter)));
-        self::assertSame(401, $request('bob', 'search', ['Authorization' => 'Bearer fixture-alice'])->getStatusCode());
+        self::assertSame(401, $request('bob', 'search', ['Authorization' => 'Bearer ' . $tokens['alice']])->getStatusCode());
     }
 
     public function testLocalHttpRouterServesCollectionAssetsAndAuthenticatedApi(): void
@@ -274,7 +279,15 @@ final class BootstrapTest extends TestCase
             self::assertTrue(copy($root . '/' . $file, $this->projectDir . '/' . $file));
         }
         file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
-        mkdir($this->projectDir . '/storage/' . hash('sha256', 'alice') . '_' . hash('sha256', 'fixture'), 0700);
+        // Exercise the shipped V1 configuration rather than the legacy PHPUnit fixture.
+        self::assertTrue(copy($root . '/config/config.php', $this->projectDir . '/config/config.php'));
+        $private = $this->projectDir . '/storage/credentials';
+        mkdir($private, 0700);
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($private . '/registry.json');
+        $admin->initialize();
+        $issued = $admin->issue(new \App\Domain\Model\Username('alice'));
+        $token = $issued['token']->value();
+        mkdir($this->projectDir . '/storage/collection-' . $issued['collectionId']->value, 0700);
 
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
@@ -318,7 +331,7 @@ final class BootstrapTest extends TestCase
             }
             [$headers] = $send('/users/alice/search', 'POST');
             self::assertStringContainsString(' 401 ', $headers[0]);
-            [$headers, $body] = $send('/users/alice/search', 'POST', ['Authorization: Bearer fixture']);
+            [$headers, $body] = $send('/users/alice/search', 'POST', ['Authorization: Bearer ' . $token]);
             self::assertStringContainsString(' 200 ', $headers[0]);
             self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', $body);
         } finally {
@@ -334,9 +347,19 @@ final class BootstrapTest extends TestCase
         mkdir($this->projectDir . '/vendor');
         copy($root . '/bin/import.php', $this->projectDir . '/bin/import.php');
         file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
+        self::assertTrue(copy($root . '/config/config.php', $this->projectDir . '/config/config.php'));
+        $private = $this->projectDir . '/storage/credentials';
+        mkdir($private, 0700);
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($private . '/registry.json');
+        $admin->initialize();
+        $issued = $admin->issue(new \App\Domain\Model\Username('alice'));
+        mkdir($this->projectDir . '/storage/collection-' . $issued['collectionId']->value, 0700);
         $container = (new Bootstrap($this->projectDir))->buildContainer();
-        mkdir($this->projectDir . '/storage/' . hash('sha256','alice') . '_' . hash('sha256','test'), 0700);
-        $container->get(SaveUrlService::class)->save(new \App\Domain\Model\Username('alice'), new \App\Domain\Model\ApiToken('test'), new \App\Domain\Model\Url('https://example.org/'));
+        $response = $container->get(Router::class)->dispatch(new \Nyholm\Psr7\ServerRequest(
+            'POST', '/users/alice/urls', ['Authorization' => 'Bearer ' . $issued['token']->value()],
+            '{"url":"https://example.org/"}',
+        ));
+        self::assertSame(201, $response->getStatusCode());
         $run = function (): array {
             $process = proc_open([PHP_BINARY, $this->projectDir . '/bin/import.php'], [1 => ['pipe','w'], 2 => ['pipe','w']], $pipes);
             self::assertIsResource($process);

@@ -16,9 +16,7 @@ Die Anwendung bietet zwei Anwendungsfälle:
 1. **URL speichern** – ein authentifizierter API-Aufruf nimmt eine URL entgegen
    und legt sie als Datei ab (Dateiname = `sha256(url)`). Bereits vorhandene URLs
    werden mit HTTP **409 Already exists** quittiert.
-2. **Import** – ein Aufruf überträgt alle bislang als Dateien gespeicherten URLs
-   **aller** Benutzer in eine pro-User **SQLite**-Datenbank (Turso/libSQL-kompatibles
-   Schema) und liefert eine Import-Statistik zurück.
+2. **Import** – ein CLI-Aufruf überträgt ausstehende URI-Dateien in die SQLite-Datenbank der jeweiligen Sammlung und liefert eine Import-Statistik zurück.
 
 ## Architektur
 
@@ -62,20 +60,20 @@ public/
 ├── .htaccess                    # Rewrite auf index.php (Front-Controller-Pattern)
 └── install.php                  # Deployment-Helfer: räumt Nicht-Produktiv-Dateien nach ToDelete/
 
-storage/                         # Dateispeicher (User-/Token-Verzeichnisse, URLs, pro-User SQLite-DB, logs)
+storage/                         # Private Registry, Sammlungsverzeichnisse, SQLite und Logs
 tests/                           # PHPUnit-Tests (klassisch + London-Style)
 ```
 
 ### Verzeichnisschema (`storage/`)
 
-`AppConfig` ist die zentrale Quelle aller abgeleiteten Pfade. Pro Benutzer
-existiert ein Verzeichnis `<sha256(username)>_<sha256(token)>`:
+`AppConfig` leitet die Pfade aus `storage_dir` und der stabilen Sammlungs-ID ab:
 
 ```
 storage/
-└── <userhash>_<tokenhash>/
-    ├── urls/           # eine Datei je URL, Dateiname = sha256(url)
-    └── db.sqlite       # pro-User SQLite-DB (wird beim Import erzeugt)
+├── credentials/registry.json   # private Zuordnung von Zugangsdaten zu Sammlungen
+└── collection-<ID>/
+    ├── urls/                    # eine Datei je URL, Dateiname = sha256(url)
+    └── db.sqlite                # wird beim Import erzeugt
 ```
 
 Der Name des `urls`-Unterordners (Default `urls`) und der DB-Dateiname
@@ -97,28 +95,13 @@ Der Name des `urls`-Unterordners (Default `urls`) und der DB-Dateiname
 
 ## Sicherheit gegen Directory-Injection
 
-- `Username`, `ApiToken` und `Url` werden ausschließlich als Hex-`sha256`-Hash
-  auf das Dateisystem abgebildet → keine Sonderzeichen, keine Pfad-Injection.
-- `Username` verbietet zusätzlich Pfad-/Steuerzeichen (`/`, `\`, `\x00-\x1F`,
-  `\x7F`) sowie `.`/`..`; `Url` wird via `filter_var(FILTER_VALIDATE_URL)`
-  validiert (Länge ≤ 2048).
-- `FileSystemUrlRepository` erzwingt per `realpath()`-Containment, dass der
-  Userpfad innerhalb des konfigurierten `storage/`-Verzeichnisses liegt
-  (Defense-in-Depth).
+- Der HTTP-Speicherpfad stammt aus der serverseitig aufgelösten `CollectionId` (32 Hexzeichen), nicht aus Benutzername oder Token. Der URL-Dateiname ist der SHA-256-Hash der URI.
+- `Username` und `Url` validieren Eingaben vor der Verarbeitung. Speicher, Registry und ihre Elternverzeichnisse gehören unter vertrauenswürdige lokale Kontrolle und außerhalb des Webroots. Die Adapter lehnen Symlinks an den relevanten Speicherpfaden ab.
 - Der API-Token-Vergleich erfolgt timing-safe via `hash_equals()`.
 
 ## Benutzer & API-Tokens
 
-Benutzer und ihre Tokens werden **manuell** angelegt, indem unter `storage/`
-ein Verzeichnis im Format `<sha256(username)>_<sha256(token)>` erstellt wird.
-Es gibt **keine** `users.json` und **kein** CLI-Tool.
-
-```powershell
-# Beispiel: User "alice" mit Token "secret-test-token" anlegen
-$u = (Get-FileHash -Algorithm SHA256 -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes("alice")))).Hash.ToLower()
-$t = (Get-FileHash -Algorithm SHA256 -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes("secret-test-token")))).Hash.ToLower()
-New-Item -ItemType Directory -Path "storage/${u}_${t}" | Out-Null
-```
+Benutzer und Tokens werden in V1 mit `bin/collection-credentials.php` verwaltet. Die ausgelieferte Konfiguration erwartet `storage/credentials/registry.json`. Nach dem Ausstellen des ersten Tokens für eine Sammlung das Verzeichnis `storage/collection-<ID>` privat anlegen; weitere Tokens für diese ID nutzen denselben Speicher. Siehe [Einrichtung](hosting.md#installation) und [Tokenverwaltung](tokenwechsel-entwurf.md#bedienung). Die alten Hash-Verzeichnisse beschreiben nur den früheren Modus, nicht eine V1-Installation.
 
 ## HTTP-Stack (PSR-7 / PSR-15 / PSR-17)
 
@@ -132,32 +115,18 @@ New-Item -ItemType Directory -Path "storage/${u}_${t}" | Out-Null
   initialen `ServerRequest`.
 - **`php-di/php-di`** (^7.1): Autowiring-Container als Composition Root.
 
-`SaveUrlAction` und `ImportUrlsAction` implementieren
-`Psr\Http\Server\RequestHandlerInterface`. `ApiTokenAuthMiddleware` implementiert
-`Psr\Http\Server\MiddlewareInterface`, prüft den Bearer-Token über den
-`ApiTokenAuthenticator` und schreibt das authentifizierte `ApiToken` als
-Request-Attribut `apiToken` für den nachgelagerten Handler.
+`CollectionAuthMiddleware` liest den Bearer-Token, löst ihn zusammen mit dem Benutzernamen über die Registry in einen `CollectionContext` auf und gibt nur diesen Kontext an Annahme und Suche weiter. Der Authorization-Header wird dabei aus dem weitergereichten Request entfernt. Ein konfiguriertes, aber nicht lesbares Register führt zu `503`, nicht zum alten Authentifizierungspfad.
 
 ## Persistenz (SQLite / Turso-kompatibel)
 
-Beim Import überträgt `SqliteUrlStore` die URLs pro Benutzer in eine eigene
-SQLite-Datei (`<userhash>_<tokenhash>/db.sqlite`, via PDO). Das Schema ist
-bewusst **Turso/libSQL-kompatibel** gehalten und wird idempotent durch
-`SqliteSchemaInitializer` angelegt:
-
-- Tabelle `urls(id, url_hash UNIQUE, scheme, subdomain, domain, domainendung,
-  path, created_at)` – normalisierte URL-Bestandteile (zerlegt durch
-  `UrlProcessor`), dedupliziert über `url_hash`.
-- Tabelle `user_urls(id, user_hash, token_hash, url_id, created_at,
-  UNIQUE(user_hash, token_hash, url_id))` – Zuordnung (User, Token) → URL.
-
-Der Insert ist idempotent (`INSERT OR IGNORE`): identische URLs bzw. bereits
-vorhandene Zuordnungen werden übersprungen.
+Beim CLI-Import schreibt `SqliteUrlStore` in `collection-<ID>/db.sqlite`. `SqliteSchemaInitializer` legt das Schema idempotent an. `urls` enthält den eindeutigen URL-Hash, `uris` den Originalwert und seine Projektion. `collection_urls` verknüpft `collection_id` und `url_id`; dieselbe ID begrenzt die Suche. Wiederholte Importe erzeugen keine zweite Zuordnung. `user_urls` gehört zum früheren Speicherlayout und wird für V1-Sammlungen nicht zur Suche verwendet.
 
 ## Starten
 
-```powershell
-php -S 127.0.0.1:8123 -t public
+Vor dem Start eine private Test-Registry und Sammlung wie in der [Hosting-Anleitung](hosting.md#installation) einrichten.
+
+```sh
+php -S 127.0.0.1:8123 -t public bin/dev-router.php
 ```
 
 ## Endpoints
@@ -196,8 +165,7 @@ php bin/import.php
 
 PHP CLI 8.5.x oder 8.6.x mit mbstring, PDO SQLite (SQLite ≥ 3.35) und Composer-Abhängigkeiten verwenden. `storage/` außerhalb des Webroots bereitstellen, mit Schreibrechten für den Cron-Benutzer. `flock` verhindert überlappende CLI-Läufe auf einem gemeinsamen sperrfähigen Dateisystem. Exit 0: kein gemeldeter Fehler (auch beim Erreichen des Zeitbudgets), 1: Fehler, 75: bereits aktiv. Weiches Budget von 20 Sekunden, ggf. kürzer durch PHP-Limit; geprüft zwischen Dateien, keine harte Laufzeitgarantie. Der nächste Cronlauf fährt fort. Nach Update kompilierten DI-Cache erneuern. Den bisherigen Installationshelfer nicht laufen lassen: er würde auch `bin/` verschieben.
 
-Importiert alle bislang als Dateien gespeicherten URLs **aller** Benutzer in
-die pro-User SQLite-DBs.
+Importiert ausstehende URI-Dateien aller provisionierten Sammlungen in deren SQLite-Datenbanken.
 
 Ablauf pro Datei (zweiphasiger Rename-Handshake, idempotent & wiederaufnehmbar):
 
@@ -223,9 +191,9 @@ CLI-Ausgabe (JSON auf stdout):
 ## Beispiele (curl)
 
 ```bash
-# URL speichern
+# URL in der lokalen Testinstallation speichern; API_TOKEN ist der ausgestellte Testtoken.
 curl -i -X POST http://127.0.0.1:8123/users/alice/urls \
-  -H "Authorization: Bearer secret-test-token" \
+  -H "Authorization: Bearer ${API_TOKEN:?Testtoken setzen}" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://example.com/foo"}'
 

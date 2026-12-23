@@ -2,7 +2,7 @@ name: V1 acceptance
 
 on:
   push:
-    branches: [main, feature/v1]
+    branches: [main, feature/v1, feature/collection-identity]
   pull_request:
   workflow_dispatch:
 

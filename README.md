@@ -49,7 +49,8 @@ Its core principles are:
 Hazuri accepts URI submissions through an authenticated HTTP API, queues them
 as files, and imports them into SQLite with a CLI cron job. A successful
 submission (`201`) means the URI is queued, not yet searchable. The read-only
-collection page lists imported entries and supports paginated search.
+collection page lists imported entries and supports paginated search. API tokens
+can be rotated or revoked without moving the collection or losing its entries.
 
 Start with the [shared-hosting guide](docs/hosting.md) for requirements, setup,
 cron, backup and restore. See the [development documentation](docs/development.md)
