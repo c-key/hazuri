@@ -48,4 +48,6 @@ Die JSON-Vorschau enthält URL und Titel, dazu Zähler für exakte Duplikate und
 
    Bei einer bestätigten Neuaufnahme speichert Hazuri automatisch den Zeitstempel des **zu diesem Auftrag bestätigten** Snapshots beim Lesezeichen und erzeugt daraus den Link. Hazuri lädt keine Kopie der archivierten Seite herunter. Ein unklarer oder unterbrochener Versuch wird nicht automatisch wiederholt; ein alter Snapshot gilt nicht ersatzweise als Bestätigung. Alte lokale Vormerkungen werden nicht übernommen. Ein eingereihter Auftrag kann bis zur Übernahme zurückgezogen werden.
 
+   **Drosselung für den Worker:** Die Standardkonfiguration reserviert höchstens einen neuen Aufnahmeversuch je 60 Sekunden. Das ist ein lokaler Startwert, kein bestätigtes Wayback-Limit. Alle Worker desselben Wayback-Kontos müssen dieselbe private SQLite-Drosselungsdatenbank verwenden. Bei HTTP `429` pausieren sie gemeinsam mindestens fünf Minuten und länger, wenn `Retry-After` es verlangt (Sekunden oder HTTP-Datum). Eine gedrosselte Vorabprüfung bleibt in der Warteschlange. Eine bereits abgeschickte Aufnahmeanfrage wird vorsichtshalber nicht automatisch wiederholt.
+
    Die produktive Wayback-Anbindung und die separate Freigabe zur Übermittlung sind noch nicht angeschlossen. Im laufenden Hazuri bleibt die Aktion deshalb rein lokal.

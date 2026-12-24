@@ -6,7 +6,7 @@ namespace Tests;
 use App\Application\ProcessArchiveJob;
 use App\Domain\Model\{CollectionId, Url};
 use App\Domain\Port\BookmarkArchiveClient;
-use App\Infrastructure\Persistence\Sqlite\ArchiveJobs;
+use App\Infrastructure\Persistence\Sqlite\{ArchiveJobs, ArchiveThrottle};
 use App\Infrastructure\Persistence\SqliteSchemaInitializer;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +30,7 @@ final class ArchiveJobsTest extends TestCase
                 return '20261225000000';
             }
         };
-        $worker = new ProcessArchiveJob($jobs, $client);
+        $worker = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
         self::assertFalse($worker->runOne());
         self::assertFalse($other->enqueue($url));
         self::assertFalse($jobs->enqueue(new Url('https://example.org/private?key=fake')));
@@ -75,7 +75,7 @@ final class ArchiveJobsTest extends TestCase
                 throw new \RuntimeException('Request timed out');
             }
         };
-        $worker = new ProcessArchiveJob($jobs, $client);
+        $worker = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
         self::assertTrue($jobs->enqueue($url));
         $db->exec("UPDATE uris SET original_uri = 'https://example.org/changed' WHERE url_id = 1");
         self::assertTrue($worker->runOne());
@@ -84,7 +84,7 @@ final class ArchiveJobsTest extends TestCase
 
         [$db, $id, $url] = $this->fixture();
         $jobs = new ArchiveJobs($db, $id);
-        $worker = new ProcessArchiveJob($jobs, $client);
+        $worker = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
         self::assertTrue($jobs->enqueue($url));
         self::assertTrue($worker->runOne());
         self::assertFalse($worker->runOne());
@@ -152,7 +152,7 @@ final class ArchiveJobsTest extends TestCase
             }
         };
         self::assertTrue($jobs->enqueue($url));
-        $worker = new ProcessArchiveJob($jobs, $client);
+        $worker = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
         $now = new \DateTimeImmutable('2026-12-25T01:00:00+01:00');
         self::assertTrue($worker->runOne($now));
         self::assertFalse($worker->runOne($now));
@@ -176,6 +176,61 @@ final class ArchiveJobsTest extends TestCase
         yield 'lookup impossible date' => ['20261131000000', false, $new, 0, null];
         yield 'lookup future date' => ['20261225000001', false, $new, 0, null];
         yield 'invalid submission date' => [null, false, '20260230000000', 1, null];
+    }
+
+    public function testRateLimitPausesAllWorkersWithoutReplayingCapture(): void
+    {
+        [$db, $id, $url] = $this->fixture();
+        $jobs = new ArchiveJobs($db, $id);
+        $secondUrl = new Url('https://example.org/second');
+        $parts = (new \App\Infrastructure\Persistence\UrlProcessor())->parse($secondUrl->value());
+        (new \App\Infrastructure\Persistence\Sqlite\Command\InsertUri($db))->executeForCollection($id->value, $secondUrl, $parts);
+        $client = new class implements BookmarkArchiveClient {
+            public int $lookups = 0;
+            public array $captures = [];
+            public function latestCapture(string $url): ?string
+            {
+                if (++$this->lookups === 1) {
+                    throw new \App\Domain\Port\ArchiveRateLimited('600');
+                }
+                return null;
+            }
+            public function capture(string $url): ?string
+            {
+                $this->captures[] = $url;
+                throw new \App\Domain\Port\ArchiveRateLimited('Fri, 25 Dec 2026 00:25:00 GMT');
+            }
+        };
+        $first = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
+        $second = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
+        self::assertTrue($jobs->enqueue($url));
+        self::assertTrue($jobs->enqueue($secondUrl));
+        $now = new \DateTimeImmutable('2026-12-25T00:00:00Z');
+        self::assertFalse($first->runOne($now));
+        self::assertFalse($second->runOne($now->modify('+599 seconds')));
+        self::assertSame(1, $client->lookups);
+        self::assertSame([], $client->captures);
+        self::assertTrue($second->runOne($now->modify('+600 seconds')));
+        self::assertSame([$url->value()], $client->captures);
+        self::assertFalse($first->runOne($now->modify('+1499 seconds')));
+        self::assertSame(['unconfirmed', 'queued'], $db->query('SELECT state FROM collection_archive_jobs ORDER BY url_id')->fetchAll(PDO::FETCH_COLUMN));
+        self::assertTrue($first->runOne($now->modify('+1500 seconds')));
+        self::assertSame([$url->value(), $secondUrl->value()], $client->captures);
+    }
+
+    public function testSharedCaptureReservationsAreSpacedAndPauseCannotBeShortened(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $first = new ArchiveThrottle($db);
+        $second = new ArchiveThrottle($db);
+        self::assertTrue($first->reserveCapture(1000));
+        self::assertFalse($second->reserveCapture(1059));
+        self::assertTrue($second->reserveCapture(1060));
+        $first->pauseUntil(1800);
+        $second->pauseUntil(1600);
+        self::assertFalse($second->reserveCapture(1799));
+        self::assertTrue($second->reserveCapture(1800));
+        self::assertSame(1300, (new \App\Domain\Port\ArchiveRateLimited('invalid'))->retryAt(1000));
     }
 
     private function fixture(): array

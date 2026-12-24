@@ -63,6 +63,17 @@ final readonly class ArchiveJobs
         return $row === false ? null : ['id' => (int) $row['url_id'], 'url' => $row['authorized_uri'], 'matches' => (bool) $row['still_matches']];
     }
 
+    /** Return a deferred job to the queue only if no capture could have been accepted. */
+    public function defer(int $id): void
+    {
+        $stmt = $this->db->prepare("UPDATE collection_archive_jobs SET state = 'queued'
+            WHERE collection_id = ? AND url_id = ? AND state = 'sending'");
+        $stmt->execute([$this->collection->value, $id]);
+        if ($stmt->rowCount() !== 1) {
+            throw new \RuntimeException('Archive claim no longer active');
+        }
+    }
+
     public function finish(int $id, ?string $timestamp, bool $blocked = false): void
     {
         $valid = !$blocked && $timestamp !== null && preg_match('/\A[0-9]{14}\z/', $timestamp) === 1;
