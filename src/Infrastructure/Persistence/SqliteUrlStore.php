@@ -120,6 +120,21 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
         }
     }
 
+    /** Open the separate dispatch queue for an existing collection. */
+    public function archiveJobs(CollectionId $id): ?\App\Infrastructure\Persistence\Sqlite\ArchiveJobs
+    {
+        $dir = $this->config->collectionDir($id);
+        $path = $dir . '/' . $this->config->dbFilename();
+        clearstatcache();
+        if (is_link($this->config->storageDir()) || is_link($dir) || is_link($path)) {
+            throw new \RuntimeException('Refusing linked storage');
+        }
+        if (!is_file($path)) {
+            return null;
+        }
+        return new \App\Infrastructure\Persistence\Sqlite\ArchiveJobs($this->openDatabase($dir, true), $id);
+    }
+
     private function storeIn(PDO $db, callable $write): bool
     {
         $db->beginTransaction();

@@ -18,7 +18,7 @@ final readonly class SearchUris
         return $this->query($path, false, [$user->hash(), $token->hash()], $text, $page, $details);
     }
 
-    /** @return list<string|array{url:string,title:?string,tags:list<string>,archive:array{pending:bool,eligible:bool}}> */
+    /** @return list<string|array{url:string,title:?string,tags:list<string>,archive:array{pending:bool,eligible:bool,dispatch?:array{state:string,capturedAt:?string}}}> */
     public function pageForCollection(CollectionContext $context, string $text, int $page, bool $details = false): array
     {
         $path = $this->config->collectionDir($context->collectionId) . '/' . $this->config->dbFilename();
@@ -52,9 +52,13 @@ final readonly class SearchUris
         }
         $archive = $details && $collection && $db->query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='collection_archive_requests'")->fetchColumn() !== false;
         $pending = $archive ? 'EXISTS (SELECT 1 FROM collection_archive_requests a WHERE a.collection_id = b.collection_id AND a.url_id = b.url_id)' : '0';
-        $stmt = $db->prepare("SELECT u.original_uri AS url, $title AS title, $tagList AS tags, $pending AS archive_pending FROM uris u
+        $jobs = $details && $collection && $db->query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='collection_archive_jobs'")->fetchColumn() !== false;
+        $jobJoin = $jobs ? 'LEFT JOIN collection_archive_jobs j ON j.collection_id = b.collection_id AND j.url_id = b.url_id AND j.authorized_uri = u.original_uri' : '';
+        $jobFields = $jobs ? 'j.state AS archive_state, j.captured_at AS archive_timestamp' : 'NULL AS archive_state, NULL AS archive_timestamp';
+        $stmt = $db->prepare("SELECT u.original_uri AS url, $title AS title, $tagList AS tags, $pending AS archive_pending, $jobFields FROM uris u
             JOIN $table b ON b.url_id = u.url_id
             $join
+            $jobJoin
             WHERE $scope AND (instr(lower(u.original_uri), lower(?)) > 0$match)
             ORDER BY u.url_id DESC LIMIT 26 OFFSET ?");
         $params = [...$keys, $text];
@@ -77,10 +81,16 @@ final readonly class SearchUris
                     'pending' => (bool) $row['archive_pending'],
                     'eligible' => ArchiveCandidate::allows($row['url']),
                 ];
+                if ($row['archive_state'] !== null) {
+                    $row['archive']['dispatch'] = [
+                        'state' => $row['archive_state'],
+                        'capturedAt' => $row['archive_timestamp'],
+                    ];
+                }
             } else {
                 unset($row['tags']);
             }
-            unset($row['archive_pending']);
+            unset($row['archive_pending'], $row['archive_state'], $row['archive_timestamp']);
         }
         return $rows;
     }

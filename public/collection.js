@@ -101,6 +101,28 @@ function archiveControl(entry, user, signal) {
     };
     return control;
 }
+function archiveDispatchStatus(entry) {
+    const dispatch = entry.archive?.dispatch;
+    if (!dispatch) return null;
+    const text = new Map([
+        ['queued', 'Zur Übermittlung eingereiht.'],
+        ['sending', 'Übermittlung begonnen; Ergebnis noch offen.'],
+        ['captured', 'Snapshot bestätigt.'],
+        ['unconfirmed', 'Snapshot nicht bestätigt. Kein automatischer Neuversuch.'],
+        ['blocked', 'Nicht übermittelt: Die URL hat sich geändert oder ist nicht zulässig.']
+    ]).get(dispatch.state);
+    if (!text) return null;
+    const status = document.createElement('p');
+    status.textContent = text;
+    if (dispatch.state === 'captured' && entry.archive.eligible && /^[0-9]{14}$/.test(dispatch.capturedAt)) {
+        const link = document.createElement('a');
+        link.href = `https://web.archive.org/web/${dispatch.capturedAt}/${entry.url}`;
+        link.rel = 'noreferrer';
+        link.textContent = 'Snapshot öffnen';
+        status.append(' ', link);
+    }
+    return status;
+}
 async function load(target, paging = false) {
     reset();
     const controller = active = new AbortController();
@@ -134,6 +156,8 @@ async function load(target, paging = false) {
                 item.append(document.createTextNode(entry.url));
                 if (Array.isArray(entry.tags)) item.append(tagEditor(entry, user, controller.signal));
                 if (entry.archive?.eligible || entry.archive?.pending) item.append(archiveControl(entry, user, controller.signal));
+                const dispatchStatus = archiveDispatchStatus(entry);
+                if (dispatchStatus) item.append(dispatchStatus);
             }
             el('items').append(item);
         }
