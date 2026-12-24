@@ -135,6 +135,7 @@ return [
         $router->map('POST', '/users/{username}/urls', $c->get(SaveUrlAction::class))->middleware($auth);
         $router->map('POST', '/users/{username}/search', $c->get(SearchAction::class))->middleware($auth);
         if ($registry !== null) {
+            $router->map('POST', '/users/{username}/archive', new \App\Infrastructure\Http\Action\ArchiveRequestAction($c->get(UrlStore::class)))->middleware($auth);
             $router->map('POST', '/users/{username}/tags', new \App\Infrastructure\Http\Action\ReplaceBookmarkTagsAction($c->get(UrlStore::class)))->middleware($auth);
         }
         return $router;

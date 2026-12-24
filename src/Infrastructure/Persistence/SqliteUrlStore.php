@@ -83,6 +83,43 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
         return $this->storeIn($db, static fn (InsertUri $write): bool => $write->replaceTags($id, $url, $tags));
     }
 
+    /** Insert or remove a local request for an already imported bookmark. Null means missing. */
+    public function setArchiveRequest(CollectionId $id, Url $url, bool $pending): ?bool
+    {
+        $dir = $this->config->collectionDir($id);
+        $path = $dir . '/' . $this->config->dbFilename();
+        clearstatcache();
+        if (is_link($this->config->storageDir()) || is_link($dir) || is_link($path)) {
+            throw new \RuntimeException('Refusing linked storage');
+        }
+        if (!is_file($path)) {
+            return null;
+        }
+        $db = $this->openDatabase($dir, true);
+        ($this->schemaInitializer ?? new SqliteSchemaInitializer())->initializeArchiveRequests($db);
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare('SELECT b.url_id FROM collection_urls b JOIN uris u ON u.url_id = b.url_id
+                WHERE b.collection_id = ? AND u.original_uri = ? AND b.url_id = (SELECT id FROM urls WHERE url_hash = ?)');
+            $stmt->execute([$id->value, $url->value(), $url->hash()]);
+            $bookmark = $stmt->fetchColumn();
+            $stmt->closeCursor();
+            if ($bookmark !== false) {
+                $sql = $pending
+                    ? 'INSERT INTO collection_archive_requests(collection_id,url_id) VALUES (?,?) ON CONFLICT DO NOTHING'
+                    : 'DELETE FROM collection_archive_requests WHERE collection_id = ? AND url_id = ?';
+                $db->prepare($sql)->execute([$id->value, $bookmark]);
+            }
+            $db->commit();
+            return $bookmark === false ? null : $pending;
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+    }
+
     private function storeIn(PDO $db, callable $write): bool
     {
         $db->beginTransaction();

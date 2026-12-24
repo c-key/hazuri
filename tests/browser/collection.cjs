@@ -59,6 +59,22 @@ async function main() {
                 await term.press('Enter');
                 await expect(items).toHaveCount(1);
                 await expect(items.locator('summary')).toHaveText('Tags: Leseliste, Projekt');
+                const archive = items.getByRole('button', { name: 'Archivierung vormerken' });
+                let confirmation;
+                page.once('dialog', async dialog => {
+                    confirmation = dialog.message();
+                    await dialog.dismiss();
+                });
+                await archive.click();
+                assert.match(confirmation, /example\.org/);
+                await expect(archive).toBeVisible();
+                page.once('dialog', dialog => dialog.accept());
+                await archive.click();
+                await expect(items.getByText('Lokal vorgemerkt – nicht gesendet.')).toBeVisible();
+                await term.press('Enter');
+                await expect(items.getByText('Lokal vorgemerkt – nicht gesendet.')).toBeVisible();
+                await items.getByRole('button', { name: 'Vormerkung zurückziehen' }).click();
+                await expect(items.getByText('Vormerkung zurückgezogen.')).toBeVisible();
                 await term.fill('not-in-fixtures');
                 await term.press('Enter');
                 await expect(page.getByRole('status')).toContainText('Keine Treffer.');

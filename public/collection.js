@@ -62,6 +62,45 @@ function tagEditor(entry, user, signal) {
     };
     return editor;
 }
+function archiveControl(entry, user, signal) {
+    const control = document.createElement('p');
+    const button = document.createElement('button');
+    const status = document.createElement('span');
+    let pending = entry.archive.pending;
+    button.type = 'button';
+    status.setAttribute('aria-live', 'polite');
+    const render = () => {
+        button.textContent = pending ? 'Vormerkung zurückziehen' : 'Archivierung vormerken';
+        status.textContent = pending ? ' Lokal vorgemerkt – nicht gesendet.' : '';
+    };
+    render();
+    control.append(button, status);
+    button.onclick = async () => {
+        if (button.disabled || signal.aborted) return;
+        const next = !pending;
+        if (next && !window.confirm(`Diese URL lokal für die Wayback Machine vormerken?\n\n${entry.url}\n\nJetzt wird nichts gesendet. Bei einer späteren Übermittlung an das Internet Archive kann ein öffentlicher Snapshot entstehen. Bestätige nur, wenn die URL öffentlich und zur Weitergabe freigegeben ist.`)) return;
+        button.disabled = true;
+        try {
+            const response = await fetch(`/users/${user}/archive`, {
+                method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+                headers: {Authorization: `Bearer ${el('token').value}`, 'Content-Type': 'application/json'},
+                body: JSON.stringify({url: entry.url, pending: next, confirmedPublic: next})
+            });
+            if (!response.ok) throw new Error();
+            const data = await response.json();
+            if (signal.aborted) return;
+            if (data.pending !== next) throw new Error();
+            pending = data.pending;
+            render();
+            if (!pending) status.textContent = ' Vormerkung zurückgezogen.';
+        } catch {
+            if (!signal.aborted) status.textContent = ' Änderung nicht bestätigt. Bitte neu suchen und prüfen.';
+        } finally {
+            button.disabled = false;
+        }
+    };
+    return control;
+}
 async function load(target, paging = false) {
     reset();
     const controller = active = new AbortController();
@@ -94,6 +133,7 @@ async function load(target, paging = false) {
                 }
                 item.append(document.createTextNode(entry.url));
                 if (Array.isArray(entry.tags)) item.append(tagEditor(entry, user, controller.signal));
+                if (entry.archive?.eligible || entry.archive?.pending) item.append(archiveControl(entry, user, controller.signal));
             }
             el('items').append(item);
         }

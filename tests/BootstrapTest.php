@@ -211,7 +211,36 @@ final class BootstrapTest extends TestCase
         $details = ['X-Bookmark-Details' => '1', 'X-Search' => rawurlencode('Notizen')];
         $withTitle = $send('search', $newToken, headers: $details);
         self::assertSame(200, $withTitle->getStatusCode());
-        self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => []]], 'more' => false], json_decode((string) $withTitle->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => [], 'archive' => ['pending' => false, 'eligible' => true]]], 'more' => false], json_decode((string) $withTitle->getBody(), true, flags: JSON_THROW_ON_ERROR));
+
+        $json = ['Content-Type' => 'application/json'];
+        $archiveBody = static fn (string $url, bool $pending, bool $confirmed): string => json_encode(
+            ['url' => $url, 'pending' => $pending, 'confirmedPublic' => $confirmed], JSON_THROW_ON_ERROR,
+        );
+        $queue = $archiveBody($uri, true, true);
+        self::assertSame(401, $send('archive', $oldToken, $queue, headers: $json)->getStatusCode());
+        self::assertSame(415, $send('archive', $newToken, $queue)->getStatusCode());
+        self::assertSame(413, $send('archive', $newToken, str_repeat(' ', 16385), headers: $json)->getStatusCode());
+        self::assertSame(400, $send('archive', $newToken, $archiveBody($uri, true, false), headers: $json)->getStatusCode());
+        foreach ([
+            'https://example.org/private?key=fake',
+            'https://example.org/#private',
+            'https://user:fake@example.org/',
+            'https://example.org:443/',
+            'https://127.0.0.1/',
+            'https://[::1]/',
+            'https://example.org.internal/',
+            'ftp://example.org/public',
+        ] as $ineligible) {
+            self::assertSame(400, $send('archive', $newToken, $archiveBody($ineligible, true, true), headers: $json)->getStatusCode());
+        }
+        self::assertSame(404, $send('archive', $newToken, $archiveBody('https://example.org/not-imported', true, true), headers: $json)->getStatusCode());
+        for ($i = 0; $i < 2; ++$i) {
+            $archiveResponse = $send('archive', $newToken, $queue, headers: $json);
+            self::assertSame(200, $archiveResponse->getStatusCode());
+            self::assertSame('no-store', $archiveResponse->getHeaderLine('Cache-Control'));
+            self::assertJsonStringEqualsJsonString('{"pending":true}', (string) $archiveResponse->getBody());
+        }
 
         $tagBody = static fn (mixed $tags): string => json_encode(['url' => $uri, 'tags' => $tags], JSON_THROW_ON_ERROR);
         self::assertSame(401, $send('tags', $oldToken, $tagBody(['Privat']))->getStatusCode());
@@ -222,7 +251,7 @@ final class BootstrapTest extends TestCase
         $tagSearch = ['X-Bookmark-Details' => '1', 'X-Search' => 'Leseliste'];
         $tagged = $send('search', $newToken, headers: $tagSearch);
         self::assertSame(200, $tagged->getStatusCode());
-        self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => ['Leseliste', 'Projekt']]], 'more' => false], json_decode((string) $tagged->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => ['Leseliste', 'Projekt'], 'archive' => ['pending' => true, 'eligible' => true]]], 'more' => false], json_decode((string) $tagged->getBody(), true, flags: JSON_THROW_ON_ERROR));
 
         // Even a copy of the other collection's database must not expose its rows.
         $separateDir = $config->collectionDir($separate['collectionId']);
@@ -231,6 +260,15 @@ final class BootstrapTest extends TestCase
         $snapshot->exec('VACUUM INTO ' . $snapshot->quote($separateDir . '/db.sqlite'));
         self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken)->getBody());
         self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken, headers: $details)->getBody());
+        self::assertSame(404, $send('archive', $separateToken, $queue, headers: $json)->getStatusCode());
+        $cancel = $archiveBody($uri, false, false);
+        for ($i = 0; $i < 2; ++$i) {
+            $cancelled = $send('archive', $newToken, $cancel, headers: $json);
+            self::assertSame(200, $cancelled->getStatusCode());
+            self::assertJsonStringEqualsJsonString('{"pending":false}', (string) $cancelled->getBody());
+        }
+        $afterCancel = json_decode((string) $send('search', $newToken, headers: $details)->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['pending' => false, 'eligible' => true], $afterCancel['items'][0]['archive']);
         self::assertSame(404, $send('tags', $separateToken, $tagBody(['Andere Sammlung']))->getStatusCode());
         self::assertSame(400, $send('tags', $newToken, $tagBody(['kein,Tag']))->getStatusCode());
         self::assertSame(200, $send('tags', $newToken, $tagBody([]))->getStatusCode());

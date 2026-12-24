@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence\Sqlite\Query;
 
 use App\Config\AppConfig;
-use App\Domain\Model\{ApiToken, CollectionContext, Username};
+use App\Domain\Model\{ApiToken, ArchiveCandidate, CollectionContext, Username};
 use PDO;
 
 final readonly class SearchUris
@@ -18,7 +18,7 @@ final readonly class SearchUris
         return $this->query($path, false, [$user->hash(), $token->hash()], $text, $page, $details);
     }
 
-    /** @return list<string|array{url:string,title:?string,tags:list<string>}> */
+    /** @return list<string|array{url:string,title:?string,tags:list<string>,archive:array{pending:bool,eligible:bool}}> */
     public function pageForCollection(CollectionContext $context, string $text, int $page, bool $details = false): array
     {
         $path = $this->config->collectionDir($context->collectionId) . '/' . $this->config->dbFilename();
@@ -50,7 +50,9 @@ final readonly class SearchUris
         if ($tags) {
             $match .= " OR EXISTS (SELECT 1 FROM collection_tags ct WHERE $tagScope AND instr(lower(ct.tag), lower(?)) > 0)";
         }
-        $stmt = $db->prepare("SELECT u.original_uri AS url, $title AS title, $tagList AS tags FROM uris u
+        $archive = $details && $collection && $db->query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='collection_archive_requests'")->fetchColumn() !== false;
+        $pending = $archive ? 'EXISTS (SELECT 1 FROM collection_archive_requests a WHERE a.collection_id = b.collection_id AND a.url_id = b.url_id)' : '0';
+        $stmt = $db->prepare("SELECT u.original_uri AS url, $title AS title, $tagList AS tags, $pending AS archive_pending FROM uris u
             JOIN $table b ON b.url_id = u.url_id
             $join
             WHERE $scope AND (instr(lower(u.original_uri), lower(?)) > 0$match)
@@ -71,9 +73,14 @@ final readonly class SearchUris
             if ($collection) {
                 // Commas are excluded by BookmarkTags; SQLite JSON support is not required.
                 $row['tags'] = $row['tags'] === null ? [] : explode(',', $row['tags']);
+                $row['archive'] = [
+                    'pending' => (bool) $row['archive_pending'],
+                    'eligible' => ArchiveCandidate::allows($row['url']),
+                ];
             } else {
                 unset($row['tags']);
             }
+            unset($row['archive_pending']);
         }
         return $rows;
     }
