@@ -23,6 +23,7 @@ final class ArchiveJobsTest extends TestCase
         $other = new ArchiveJobs($db, new CollectionId(str_repeat('b', 32)));
         $client = new class implements BookmarkArchiveClient {
             public array $calls = [];
+            public function latestCapture(string $url): ?string { return null; }
             public function capture(string $url): ?string
             {
                 $this->calls[] = $url;
@@ -67,6 +68,7 @@ final class ArchiveJobsTest extends TestCase
         $jobs = new ArchiveJobs($db, $id);
         $client = new class implements BookmarkArchiveClient {
             public int $calls = 0;
+            public function latestCapture(string $url): ?string { return null; }
             public function capture(string $url): ?string
             {
                 ++$this->calls;
@@ -123,6 +125,57 @@ final class ArchiveJobsTest extends TestCase
             }
             rmdir($dir);
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('snapshotLookupResults')]
+    public function testReusesFreshSnapshotOrStoresOnlyTheSubmissionResult(
+        ?string $latest, bool $lookupFails, ?string $submission, int $captures, ?string $stored,
+    ): void {
+        [$db, $id, $url] = $this->fixture();
+        $jobs = new ArchiveJobs($db, $id);
+        $client = new class($latest, $lookupFails, $submission) implements BookmarkArchiveClient {
+            public array $lookups = [];
+            public array $captures = [];
+            public function __construct(private ?string $latest, private bool $lookupFails, private ?string $submission) {}
+            public function latestCapture(string $url): ?string
+            {
+                $this->lookups[] = $url;
+                if ($this->lookupFails) {
+                    throw new \RuntimeException('Lookup not available');
+                }
+                return $this->latest;
+            }
+            public function capture(string $url): ?string
+            {
+                $this->captures[] = $url;
+                return $this->submission;
+            }
+        };
+        self::assertTrue($jobs->enqueue($url));
+        $worker = new ProcessArchiveJob($jobs, $client);
+        $now = new \DateTimeImmutable('2026-12-25T01:00:00+01:00');
+        self::assertTrue($worker->runOne($now));
+        self::assertFalse($worker->runOne($now));
+        self::assertSame([$url->value()], $client->lookups);
+        self::assertSame(array_fill(0, $captures, $url->value()), $client->captures);
+        self::assertSame(
+            ['state' => $stored === null ? 'unconfirmed' : 'captured', 'captured_at' => $stored],
+            $db->query('SELECT state,captured_at FROM collection_archive_jobs')->fetch(PDO::FETCH_ASSOC),
+        );
+    }
+
+    public static function snapshotLookupResults(): iterable
+    {
+        $new = '20261225000005';
+        yield 'fresh' => ['20261224000000', false, null, 0, '20261224000000'];
+        yield 'exactly 30 days' => ['20261125000000', false, null, 0, '20261125000000'];
+        yield 'one second too old' => ['20261124235959', false, $new, 1, $new];
+        yield 'no snapshot' => [null, false, $new, 1, $new];
+        yield 'old snapshot is not submission confirmation' => ['20261001000000', false, null, 1, null];
+        yield 'lookup unavailable' => [null, true, $new, 0, null];
+        yield 'lookup impossible date' => ['20261131000000', false, $new, 0, null];
+        yield 'lookup future date' => ['20261225000001', false, $new, 0, null];
+        yield 'invalid submission date' => [null, false, '20260230000000', 1, null];
     }
 
     private function fixture(): array
