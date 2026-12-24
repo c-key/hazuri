@@ -392,6 +392,76 @@ final class BootstrapTest extends TestCase
         self::assertSame(0, json_decode($run()[1], true, flags: JSON_THROW_ON_ERROR)['imported']);
     }
 
+    public function testBookmarkHtmlCliQueuesNewUrlsAndOnlyFillsMissingTitles(): void
+    {
+        $root = dirname(__DIR__);
+        foreach (['bin', 'vendor'] as $dir) {
+            mkdir($this->projectDir . '/' . $dir, 0700);
+        }
+        foreach (['bin/bookmark-import.php', 'bin/import.php', 'config/config.php'] as $file) {
+            self::assertTrue(copy($root . '/' . $file, $this->projectDir . '/' . $file));
+        }
+        file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
+        $container = (new Bootstrap($this->projectDir))->buildContainer();
+        $config = $container->get(AppConfig::class);
+        mkdir(dirname($config->collectionRegistryPath), 0700);
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($config->collectionRegistryPath);
+        $admin->initialize();
+        $issued = $admin->issue(new \App\Domain\Model\Username('alice'));
+        $id = $issued['collectionId'];
+        mkdir($config->collectionDir($id), 0700);
+        $ctx = new \App\Domain\Model\CollectionContext($id);
+        $inbox = $container->get(UrlRepository::class);
+        $inbox->saveForCollection($ctx, new \App\Domain\Model\Url('https://example.org/old'));
+        $inbox->saveForCollection($ctx, new \App\Domain\Model\Url('https://example.org/keep'), new \App\Domain\Model\BookmarkTitle('Original'));
+        self::assertSame(2, $container->get(ImportUrlsService::class)->import()->imported());
+
+        $input = $this->projectDir . '/reviewed.html';
+        file_put_contents($input, <<<'HTML'
+<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><DT><A HREF="https://example.org/new">Neuer Titel</A>
+<DT><A HREF="https://example.org/old">Ergänzt</A>
+<DT><A HREF="https://example.org/keep">Nicht überschreiben</A>
+<DT><A HREF="https://example.org/old">Duplikat</A>
+<DT><A HREF="file:///private.txt">Ignoriert</A></DL>
+HTML);
+        $run = function (string $command, string ...$args): array {
+            $process = proc_open([PHP_BINARY, $this->projectDir . '/bin/' . $command, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            self::assertIsResource($process);
+            [$output, $errors] = array_map('stream_get_contents', array_values($pipes));
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
+            return [proc_close($process), $output, $errors];
+        };
+        self::assertSame(2, $run('bookmark-import.php', $id->value, $input)[0]);
+        $lock = fopen($config->storageDir() . '/.import.lock', 'c');
+        try {
+            self::assertTrue(flock($lock, LOCK_EX));
+            self::assertSame(75, $run('bookmark-import.php', '--apply', $id->value, $input)[0]);
+        } finally {
+            fclose($lock);
+        }
+        [$exit, $output, $errors] = $run('bookmark-import.php', '--apply', $id->value, $input);
+        self::assertSame(0, $exit, $errors);
+        self::assertSame(['queued' => 1, 'titlesAdded' => 1, 'alreadyKnownUnchanged' => 1,
+            'duplicatesInFile' => 1, 'ignoredInFile' => 1, 'failed' => 0], json_decode($output, true, flags: JSON_THROW_ON_ERROR));
+        [$exit, $output, $errors] = $run('import.php');
+        self::assertSame(0, $exit, $errors);
+        self::assertSame(1, json_decode($output, true, flags: JSON_THROW_ON_ERROR)['imported']);
+        [$exit, $output, $errors] = $run('bookmark-import.php', '--apply', $id->value, $input);
+        self::assertSame(0, $exit, $errors);
+        self::assertSame(3, json_decode($output, true, flags: JSON_THROW_ON_ERROR)['alreadyKnownUnchanged']);
+        $rows = $container->get(\App\Infrastructure\Persistence\Sqlite\Query\SearchUris::class)->pageForCollection($ctx, '', 1, true);
+        $titles = array_column($rows, 'title', 'url');
+        ksort($titles);
+        self::assertSame([
+            'https://example.org/keep' => 'Original',
+            'https://example.org/new' => 'Neuer Titel',
+            'https://example.org/old' => 'Ergänzt',
+        ], $titles);
+    }
+
     public function testGlobalImportIsNotRoutable(): void
     {
         $router = (new Bootstrap($this->projectDir))->buildContainer()->get(Router::class);

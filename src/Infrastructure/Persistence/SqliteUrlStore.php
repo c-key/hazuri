@@ -47,6 +47,27 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
         return $this->storeIn($db, static fn (InsertUri $insert): bool => $insert->executeForCollection($id->value, $url, $parts, $title));
     }
 
+    /** Returns true only if a missing title was added to an already imported URL. */
+    public function fillMissingCollectionTitle(CollectionId $id, Url $url, BookmarkTitle $title): bool
+    {
+        $dir = $this->config->collectionDir($id);
+        $path = $dir . '/' . $this->config->dbFilename();
+        clearstatcache();
+        if (is_link($this->config->storageDir()) || is_link($dir) || is_link($path)) {
+            throw new \RuntimeException('Refusing linked storage');
+        }
+        if (!is_file($path)) {
+            return false;
+        }
+        $db = $this->openDatabase($dir, true);
+        $stmt = $db->prepare('INSERT INTO collection_titles(collection_id,url_id,title)
+            SELECT b.collection_id,b.url_id,? FROM collection_urls b JOIN urls u ON u.id = b.url_id
+            WHERE b.collection_id = ? AND u.url_hash = ?
+            ON CONFLICT(collection_id,url_id) DO NOTHING');
+        $stmt->execute([$title->value, $id->value, $url->hash()]);
+        return $stmt->rowCount() === 1;
+    }
+
     private function storeIn(PDO $db, callable $write): bool
     {
         $db->beginTransaction();
