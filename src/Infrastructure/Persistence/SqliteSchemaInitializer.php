@@ -15,6 +15,10 @@ final class SqliteSchemaInitializer
         $pdo->exec('CREATE TABLE IF NOT EXISTS collection_urls (
             collection_id TEXT NOT NULL, url_id INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
             PRIMARY KEY (collection_id, url_id))');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS collection_titles (
+            collection_id TEXT NOT NULL, url_id INTEGER NOT NULL, title TEXT NOT NULL,
+            PRIMARY KEY (collection_id, url_id),
+            FOREIGN KEY (collection_id, url_id) REFERENCES collection_urls(collection_id, url_id) ON DELETE CASCADE)');
     }
 
     public function initialize(PDO $pdo): void

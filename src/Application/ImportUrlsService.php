@@ -73,14 +73,20 @@ final readonly class ImportUrlsService
             return;
         }
         // Retry age starts at claim time, not when the URI was submitted.
-        if (!@touch($processing) || ($raw = @file_get_contents($processing, false, null, 0, 2049)) === false) {
+        $limit = $file instanceof CollectionUrlFile ? CollectionInboxPayload::MAX_BYTES : 2048;
+        if (!@touch($processing) || ($raw = @file_get_contents($processing, false, null, 0, $limit + 1)) === false) {
             $stats->incFailed();
             $this->logger->warning('Cannot read inbox entry');
             return;
         }
+        $title = null;
         try {
-            $url = new Url($raw);
-            if (strlen($raw) > 2048 || !hash_equals(basename($path), $url->hash())) {
+            if ($file instanceof CollectionUrlFile) {
+                [$url, $title] = CollectionInboxPayload::decode($raw);
+            } else {
+                $url = new Url($raw);
+            }
+            if (strlen($raw) > $limit || !hash_equals(basename($path), $url->hash())) {
                 throw new InvalidArgumentException('Invalid inbox entry');
             }
         } catch (InvalidArgumentException) {
@@ -90,7 +96,7 @@ final readonly class ImportUrlsService
         }
         try {
             $inserted = $file instanceof CollectionUrlFile
-                ? ($this->collectionStore ?? throw new \LogicException('Collection store not configured'))->storeForCollection($file->collectionId, $url)
+                ? ($this->collectionStore ?? throw new \LogicException('Collection store not configured'))->storeForCollection($file->collectionId, $url, $title)
                 : $this->store->storeByHash($file->userHash(), $file->tokenHash(), $url);
         } catch (\Throwable) {
             $stats->incFailed();

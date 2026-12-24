@@ -69,13 +69,20 @@ final class SaveUrlAction implements RequestHandlerInterface
         try {
             $username = $collectionMode ? null : new Username($rawUsername);
             $url = new Url($input);
+            $title = null;
+            if (isset($body['title'])) {
+                if (!$collectionMode || !is_string($body['title'])) {
+                    return $this->json(400, ['error' => 'Invalid bookmark title']);
+                }
+                $title = new \App\Domain\Model\BookmarkTitle($body['title']);
+            }
         } catch (InvalidArgumentException $e) {
             return $this->json(400, ['error' => $e->getMessage()]);
         }
 
         try {
             $created = $collectionMode
-                ? $this->collectionInbox->saveForCollection($context, $url)
+                ? $this->collectionInbox->saveForCollection($context, $url, $title)
                 : $this->service->save($username, $token, $url);
         } catch (Throwable) {
             return $this->json(500, ['error' => 'Internal error']);

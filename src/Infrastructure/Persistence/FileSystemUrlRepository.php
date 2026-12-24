@@ -3,8 +3,9 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\CollectionInboxPayload;
 use App\Config\AppConfig;
-use App\Domain\Model\{ApiToken, CollectionContext, Url, Username};
+use App\Domain\Model\{ApiToken, BookmarkTitle, CollectionContext, Url, Username};
 use App\Domain\Port\{CollectionInbox, DuplicateUrl, UrlRepository};
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -72,12 +73,12 @@ final class FileSystemUrlRepository implements UrlRepository, CollectionInbox
     }
 
     #[\Override]
-    public function saveForCollection(CollectionContext $context, Url $url): \App\Shared\Result\Result
+    public function saveForCollection(CollectionContext $context, Url $url, ?BookmarkTitle $title = null): \App\Shared\Result\Result
     {
-        return $this->saveIn($this->inbox($this->config->collectionDir($context->collectionId)), $url, true);
+        return $this->saveIn($this->inbox($this->config->collectionDir($context->collectionId)), $url, true, $title);
     }
 
-    private function saveIn(string $dir, Url $url, bool $requireAccount): \App\Shared\Result\Result
+    private function saveIn(string $dir, Url $url, bool $requireAccount, ?BookmarkTitle $title = null): \App\Shared\Result\Result
     {
         if ($requireAccount) {
             // Never recreate a revoked account through recursive mkdir.
@@ -101,7 +102,7 @@ final class FileSystemUrlRepository implements UrlRepository, CollectionInbox
             if ($this->existsIn($dir, $url)) {
                 return \App\Shared\Result\Result::failure(DuplicateUrl::AlreadyExists);
             }
-            $this->publish($root, $dir . DIRECTORY_SEPARATOR . $url->hash(), $url->value());
+            $this->publish($root, $dir . DIRECTORY_SEPARATOR . $url->hash(), CollectionInboxPayload::encode($url, $title));
         } finally {
             fclose($lock);
         }

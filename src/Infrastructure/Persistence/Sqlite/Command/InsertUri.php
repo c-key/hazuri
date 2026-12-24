@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace App\Infrastructure\Persistence\Sqlite\Command;
 
-use App\Domain\Model\Url;
+use App\Domain\Model\{BookmarkTitle, Url};
 use App\Infrastructure\Persistence\HostParts;
 use App\Infrastructure\Persistence\UriParts;
 use PDO;
@@ -41,11 +41,15 @@ final readonly class InsertUri
         return $link->rowCount() === 1;
     }
 
-    public function executeForCollection(string $collectionId, Url $url, UriParts $parts): bool
+    public function executeForCollection(string $collectionId, Url $url, UriParts $parts, ?BookmarkTitle $title = null): bool
     {
         $id = $this->insert($url, $parts);
         $link = $this->db->prepare('INSERT INTO collection_urls(collection_id,url_id) VALUES (?,?) ON CONFLICT(collection_id,url_id) DO NOTHING');
         $link->execute([$collectionId, $id]);
+        if ($title !== null) {
+            $this->db->prepare('INSERT INTO collection_titles(collection_id,url_id,title) VALUES (?,?,?) ON CONFLICT(collection_id,url_id) DO NOTHING')
+                ->execute([$collectionId, $id, $title->value]);
+        }
         return $link->rowCount() === 1;
     }
 

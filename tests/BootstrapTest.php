@@ -174,10 +174,11 @@ final class BootstrapTest extends TestCase
         $uri = 'https://example.org/shared-by-rotated-tokens';
         $hash = hash('sha256', $uri);
         file_put_contents($legacy . '/urls/' . $hash, $uri);
-        $body = json_encode(['url' => $uri], JSON_THROW_ON_ERROR);
-        $send = static function (string $route, string $token, string $body = '', string $username = 'alice') use ($router): \Psr\Http\Message\ResponseInterface {
+        $title = 'Notizen <Entwurf> & Grüße';
+        $body = json_encode(['url' => $uri, 'title' => $title], JSON_THROW_ON_ERROR);
+        $send = static function (string $route, string $token, string $body = '', string $username = 'alice', array $headers = []) use ($router): \Psr\Http\Message\ResponseInterface {
             return $router->dispatch(new \Nyholm\Psr7\ServerRequest(
-                'POST', '/users/' . $username . '/' . $route, ['Authorization' => 'Bearer ' . $token], $body,
+                'POST', '/users/' . $username . '/' . $route, ['Authorization' => 'Bearer ' . $token] + $headers, $body,
             ));
         };
         $oldToken = $old['token']->value();
@@ -188,8 +189,11 @@ final class BootstrapTest extends TestCase
         self::assertSame(500, $send('urls', $oldToken, $body)->getStatusCode());
         self::assertDirectoryDoesNotExist($root);
         mkdir($root, 0700);
+        $invalidBody = json_encode(['url' => $uri, 'title' => ['not text']], JSON_THROW_ON_ERROR);
+        self::assertSame(400, $send('urls', $oldToken, $invalidBody)->getStatusCode());
         self::assertSame(201, $send('urls', $oldToken, $body)->getStatusCode());
-        self::assertSame(409, $send('urls', $newToken, $body)->getStatusCode());
+        $duplicateBody = json_encode(['url' => $uri, 'title' => 'Anderer Titel'], JSON_THROW_ON_ERROR);
+        self::assertSame(409, $send('urls', $newToken, $duplicateBody)->getStatusCode());
         self::assertFileDoesNotExist($root . '/db.sqlite');
         self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $newToken)->getBody());
 
@@ -204,12 +208,18 @@ final class BootstrapTest extends TestCase
         self::assertSame(200, $result->getStatusCode());
         self::assertSame('no-store', $result->getHeaderLine('Cache-Control'));
         self::assertSame(['items' => [$uri], 'more' => false], json_decode((string) $result->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        $details = ['X-Bookmark-Details' => '1', 'X-Search' => rawurlencode('Notizen')];
+        $withTitle = $send('search', $newToken, headers: $details);
+        self::assertSame(200, $withTitle->getStatusCode());
+        self::assertSame(['items' => [['url' => $uri, 'title' => $title]], 'more' => false], json_decode((string) $withTitle->getBody(), true, flags: JSON_THROW_ON_ERROR));
+
         // Even a copy of the other collection's database must not expose its rows.
         $separateDir = $config->collectionDir($separate['collectionId']);
         mkdir($separateDir, 0700);
         $snapshot = new \PDO('sqlite:' . $root . '/db.sqlite');
         $snapshot->exec('VACUUM INTO ' . $snapshot->quote($separateDir . '/db.sqlite'));
         self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken)->getBody());
+        self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken, headers: $details)->getBody());
 
         self::assertTrue(rename($registry, $registry . '.offline'));
         self::assertSame(503, $send('search', $newToken)->getStatusCode());

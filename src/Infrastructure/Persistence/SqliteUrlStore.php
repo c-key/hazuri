@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Config\AppConfig;
-use App\Domain\Model\{ApiToken,CollectionId,Url,Username};
+use App\Domain\Model\{ApiToken,BookmarkTitle,CollectionId,Url,Username};
 use App\Domain\Port\{CollectionUrlStore, UrlStore};
 use App\Infrastructure\Persistence\Sqlite\Command\InsertUri;
 use PDO;
@@ -40,11 +40,11 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
     }
 
     #[\Override]
-    public function storeForCollection(CollectionId $id, Url $url): bool
+    public function storeForCollection(CollectionId $id, Url $url, ?BookmarkTitle $title = null): bool
     {
         $parts = ($this->urlProcessor ?? new UrlProcessor())->parse($url->value());
         $db = $this->openDatabase($this->config->collectionDir($id), true);
-        return $this->storeIn($db, static fn (InsertUri $insert): bool => $insert->executeForCollection($id->value, $url, $parts));
+        return $this->storeIn($db, static fn (InsertUri $insert): bool => $insert->executeForCollection($id->value, $url, $parts, $title));
     }
 
     private function storeIn(PDO $db, callable $write): bool

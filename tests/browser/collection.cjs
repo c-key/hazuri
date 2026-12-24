@@ -38,7 +38,7 @@ async function main() {
                     for (let i = 1; i <= 26; i++) {
                         const response = await fetch(`${origin}/users/${user}/urls`, {
                             method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ url: `https://example.org/${'a'.repeat(240)}/${i}` }),
+                            body: JSON.stringify({ url: `https://example.org/${'a'.repeat(240)}/${i}`, ...(i === 26 ? { title: 'Lesetitel <Entwurf> & Grüße' } : {}) }),
                         });
                         assert.equal(response.status, 201, `Submission ${i} failed: HTTP ${response.status}`);
                     }
@@ -47,6 +47,10 @@ async function main() {
                 }
                 const items = page.getByRole('listitem');
                 const term = page.getByLabel('Suchbegriff');
+                await term.fill('Lesetitel');
+                await term.press('Enter');
+                await expect(items).toHaveCount(1);
+                await expect(items.locator('strong')).toHaveText('Lesetitel <Entwurf> & Grüße');
                 await term.fill('not-in-fixtures');
                 await term.press('Enter');
                 await expect(page.getByRole('status')).toContainText('Keine Treffer.');

@@ -32,10 +32,11 @@ final readonly class SearchAction implements RequestHandlerInterface
             || !mb_check_encoding($text, 'UTF-8') || preg_match('/[\x00-\x1f\x7f]/', $text)) {
             return new Response(400, $headers, '{}');
         }
+        $details = $request->getHeaderLine('X-Bookmark-Details') === '1';
         try {
             $rows = $this->collectionMode
-                ? $this->search->pageForCollection($context, $text, (int) $page)
-                : $this->search->page(new Username((string) $request->getAttribute('username')), $token, $text, (int) $page);
+                ? $this->search->pageForCollection($context, $text, (int) $page, $details)
+                : $this->search->page(new Username((string) $request->getAttribute('username')), $token, $text, (int) $page, $details);
             return new Response(200, $headers, json_encode([
                 'items' => array_slice($rows, 0, 25), 'more' => count($rows) > 25,
             ], JSON_THROW_ON_ERROR));

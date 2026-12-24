@@ -24,7 +24,7 @@ async function load(target, paging = false) {
         const response = await fetch(`/users/${user}/search`, {
             method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
             signal: controller.signal,
-            headers: {Authorization: `Bearer ${el('token').value}`, 'X-Page': String(target), 'X-Search': encodeURIComponent(el('term').value)}
+            headers: {Authorization: `Bearer ${el('token').value}`, 'X-Bookmark-Details': '1', 'X-Page': String(target), 'X-Search': encodeURIComponent(el('term').value)}
         });
         if (controller.signal.aborted) return;
         if (response.status === 401) {
@@ -34,9 +34,18 @@ async function load(target, paging = false) {
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (controller.signal.aborted) return;
-        for (const uri of data.items) {
+        for (const entry of data.items) {
             const item = document.createElement('li');
-            item.textContent = uri;
+            if (typeof entry === 'string') {
+                item.textContent = entry;
+            } else {
+                if (entry.title) {
+                    const title = document.createElement('strong');
+                    title.textContent = entry.title;
+                    item.append(title, document.createElement('br'));
+                }
+                item.append(document.createTextNode(entry.url));
+            }
             el('items').append(item);
         }
         page = target;
