@@ -14,6 +14,54 @@ function clearAll() {
     reset();
     el('search').reset();
 }
+function tagEditor(entry, user, signal) {
+    const editor = document.createElement('details');
+    const summary = document.createElement('summary');
+    const form = document.createElement('form');
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const save = document.createElement('button');
+    const status = document.createElement('p');
+    input.value = entry.tags.join(', ');
+    input.maxLength = 1320;
+    input.autocomplete = 'off';
+    summary.textContent = input.value ? `Tags: ${input.value}` : 'Tags bearbeiten';
+    label.append('Tags (durch Kommas trennen)', input);
+    save.type = 'submit';
+    save.textContent = 'Tags speichern';
+    status.setAttribute('aria-live', 'polite');
+    form.append(label, save, status);
+    editor.append(summary, form);
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (save.disabled || signal.aborted) return;
+        save.disabled = input.disabled = true;
+        status.textContent = 'Tags werden gespeichert …';
+        try {
+            const response = await fetch(`/users/${user}/tags`, {
+                method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+                headers: {Authorization: `Bearer ${el('token').value}`, 'Content-Type': 'application/json'},
+                body: JSON.stringify({url: entry.url, tags: input.value.split(',').map(tag => tag.trim()).filter(Boolean)})
+            });
+            if (signal.aborted) return;
+            if (response.status === 400) {
+                status.textContent = 'Bitte höchstens 20 gültige Tags mit je bis zu 64 UTF-8-Bytes eingeben.';
+                return;
+            }
+            if (!response.ok) throw new Error();
+            const { tags } = await response.json();
+            if (signal.aborted) return;
+            input.value = tags.join(', ');
+            summary.textContent = input.value ? `Tags: ${input.value}` : 'Tags bearbeiten';
+            status.textContent = 'Tags gespeichert.';
+        } catch {
+            if (!signal.aborted) status.textContent = 'Speichern nicht bestätigt. Bitte neu suchen und prüfen.';
+        } finally {
+            save.disabled = input.disabled = false;
+        }
+    };
+    return editor;
+}
 async function load(target, paging = false) {
     reset();
     const controller = active = new AbortController();
@@ -45,6 +93,7 @@ async function load(target, paging = false) {
                     item.append(title, document.createElement('br'));
                 }
                 item.append(document.createTextNode(entry.url));
+                if (Array.isArray(entry.tags)) item.append(tagEditor(entry, user, controller.signal));
             }
             el('items').append(item);
         }

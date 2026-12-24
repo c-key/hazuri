@@ -51,6 +51,14 @@ async function main() {
                 await term.press('Enter');
                 await expect(items).toHaveCount(1);
                 await expect(items.locator('strong')).toHaveText('Lesetitel <Entwurf> & Grüße');
+                await items.locator('summary').click();
+                await items.getByLabel('Tags (durch Kommas trennen)').fill('Leseliste, Projekt');
+                await items.getByRole('button', { name: 'Tags speichern' }).click();
+                await expect(items.getByText('Tags gespeichert.')).toBeVisible();
+                await term.fill('Leseliste');
+                await term.press('Enter');
+                await expect(items).toHaveCount(1);
+                await expect(items.locator('summary')).toHaveText('Tags: Leseliste, Projekt');
                 await term.fill('not-in-fixtures');
                 await term.press('Enter');
                 await expect(page.getByRole('status')).toContainText('Keine Treffer.');

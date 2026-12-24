@@ -21,6 +21,14 @@ final class SqliteSchemaInitializer
             FOREIGN KEY (collection_id, url_id) REFERENCES collection_urls(collection_id, url_id) ON DELETE CASCADE)');
     }
 
+    public function initializeTags(PDO $pdo): void
+    {
+        $pdo->exec('CREATE TABLE IF NOT EXISTS collection_tags (
+            collection_id TEXT NOT NULL, url_id INTEGER NOT NULL, tag TEXT NOT NULL,
+            PRIMARY KEY (collection_id, url_id, tag),
+            FOREIGN KEY (collection_id, url_id) REFERENCES collection_urls(collection_id, url_id) ON DELETE CASCADE)');
+    }
+
     public function initialize(PDO $pdo): void
     {
         $runner = new MigrationRunner();

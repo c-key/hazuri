@@ -18,7 +18,7 @@ final readonly class SearchUris
         return $this->query($path, false, [$user->hash(), $token->hash()], $text, $page, $details);
     }
 
-    /** @return list<string|array{url:string,title:?string}> */
+    /** @return list<string|array{url:string,title:?string,tags:list<string>}> */
     public function pageForCollection(CollectionContext $context, string $text, int $page, bool $details = false): array
     {
         $path = $this->config->collectionDir($context->collectionId) . '/' . $this->config->dbFilename();
@@ -44,7 +44,13 @@ final readonly class SearchUris
         $title = $titles ? 't.title' : 'NULL';
         $join = $titles ? 'LEFT JOIN collection_titles t ON t.collection_id = b.collection_id AND t.url_id = b.url_id' : '';
         $match = $titles ? ' OR instr(lower(t.title), lower(?)) > 0' : '';
-        $stmt = $db->prepare("SELECT u.original_uri AS url, $title AS title FROM uris u
+        $tags = $details && $collection && $db->query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='collection_tags'")->fetchColumn() !== false;
+        $tagScope = 'ct.collection_id = b.collection_id AND ct.url_id = b.url_id';
+        $tagList = $tags ? "(SELECT group_concat(tag, ',') FROM (SELECT ct.tag FROM collection_tags ct WHERE $tagScope ORDER BY ct.tag))" : 'NULL';
+        if ($tags) {
+            $match .= " OR EXISTS (SELECT 1 FROM collection_tags ct WHERE $tagScope AND instr(lower(ct.tag), lower(?)) > 0)";
+        }
+        $stmt = $db->prepare("SELECT u.original_uri AS url, $title AS title, $tagList AS tags FROM uris u
             JOIN $table b ON b.url_id = u.url_id
             $join
             WHERE $scope AND (instr(lower(u.original_uri), lower(?)) > 0$match)
@@ -53,7 +59,22 @@ final readonly class SearchUris
         if ($titles) {
             $params[] = $text;
         }
+        if ($tags) {
+            $params[] = $text;
+        }
         $stmt->execute([...$params, ($page - 1) * 25]);
-        return $details ? $stmt->fetchAll(PDO::FETCH_ASSOC) : $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (!$details) {
+            return $stmt->fetchAll(PDO::FETCH_COLUMN);
+        }
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$row) {
+            if ($collection) {
+                // Commas are excluded by BookmarkTags; SQLite JSON support is not required.
+                $row['tags'] = $row['tags'] === null ? [] : explode(',', $row['tags']);
+            } else {
+                unset($row['tags']);
+            }
+        }
+        return $rows;
     }
 }

@@ -211,7 +211,18 @@ final class BootstrapTest extends TestCase
         $details = ['X-Bookmark-Details' => '1', 'X-Search' => rawurlencode('Notizen')];
         $withTitle = $send('search', $newToken, headers: $details);
         self::assertSame(200, $withTitle->getStatusCode());
-        self::assertSame(['items' => [['url' => $uri, 'title' => $title]], 'more' => false], json_decode((string) $withTitle->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => []]], 'more' => false], json_decode((string) $withTitle->getBody(), true, flags: JSON_THROW_ON_ERROR));
+
+        $tagBody = static fn (mixed $tags): string => json_encode(['url' => $uri, 'tags' => $tags], JSON_THROW_ON_ERROR);
+        self::assertSame(401, $send('tags', $oldToken, $tagBody(['Privat']))->getStatusCode());
+        self::assertSame(400, $send('tags', $newToken, $tagBody((object) ['tag' => 'Privat']))->getStatusCode());
+        $tagResponse = $send('tags', $newToken, $tagBody([' Projekt ', 'Projekt', 'Leseliste']));
+        self::assertSame(200, $tagResponse->getStatusCode());
+        self::assertJsonStringEqualsJsonString('{"tags":["Projekt","Leseliste"]}', (string) $tagResponse->getBody());
+        $tagSearch = ['X-Bookmark-Details' => '1', 'X-Search' => 'Leseliste'];
+        $tagged = $send('search', $newToken, headers: $tagSearch);
+        self::assertSame(200, $tagged->getStatusCode());
+        self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => ['Leseliste', 'Projekt']]], 'more' => false], json_decode((string) $tagged->getBody(), true, flags: JSON_THROW_ON_ERROR));
 
         // Even a copy of the other collection's database must not expose its rows.
         $separateDir = $config->collectionDir($separate['collectionId']);
@@ -220,6 +231,10 @@ final class BootstrapTest extends TestCase
         $snapshot->exec('VACUUM INTO ' . $snapshot->quote($separateDir . '/db.sqlite'));
         self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken)->getBody());
         self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $separateToken, headers: $details)->getBody());
+        self::assertSame(404, $send('tags', $separateToken, $tagBody(['Andere Sammlung']))->getStatusCode());
+        self::assertSame(400, $send('tags', $newToken, $tagBody(['kein,Tag']))->getStatusCode());
+        self::assertSame(200, $send('tags', $newToken, $tagBody([]))->getStatusCode());
+        self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', (string) $send('search', $newToken, headers: $tagSearch)->getBody());
 
         self::assertTrue(rename($registry, $registry . '.offline'));
         self::assertSame(503, $send('search', $newToken)->getStatusCode());

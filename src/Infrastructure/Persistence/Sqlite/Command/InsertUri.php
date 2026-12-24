@@ -53,6 +53,23 @@ final readonly class InsertUri
         return $link->rowCount() === 1;
     }
 
+    public function replaceTags(\App\Domain\Model\CollectionId $collection, Url $url, \App\Domain\Model\BookmarkTags $tags): bool
+    {
+        $stmt = $this->db->prepare('SELECT b.url_id FROM collection_urls b JOIN urls u ON u.id = b.url_id WHERE b.collection_id = ? AND u.url_hash = ?');
+        $stmt->execute([$collection->value, $url->hash()]);
+        $id = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        if ($id === false) {
+            return false;
+        }
+        $this->db->prepare('DELETE FROM collection_tags WHERE collection_id = ? AND url_id = ?')->execute([$collection->value, $id]);
+        $insert = $this->db->prepare('INSERT INTO collection_tags(collection_id,url_id,tag) VALUES (?,?,?)');
+        foreach ($tags->values as $tag) {
+            $insert->execute([$collection->value, $id, $tag]);
+        }
+        return true;
+    }
+
     private function insert(Url $url, UriParts $parts): int
     {
         $host = $parts->host === null ? null : HostParts::from($parts->host);

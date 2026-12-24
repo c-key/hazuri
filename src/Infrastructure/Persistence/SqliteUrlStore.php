@@ -68,6 +68,21 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
         return $stmt->rowCount() === 1;
     }
 
+    /** Replace tags on an existing, imported collection entry only. */
+    public function replaceCollectionTags(CollectionId $id, Url $url, \App\Domain\Model\BookmarkTags $tags): bool
+    {
+        $dir = $this->config->collectionDir($id);
+        $path = $dir . '/' . $this->config->dbFilename();
+        if (is_link($this->config->storageDir()) || is_link($dir) || is_link($path)) {
+            throw new \RuntimeException('Refusing linked storage');
+        }
+        if (!is_file($path)) {
+            return false;
+        }
+        $db = $this->openDatabase($dir, true);
+        return $this->storeIn($db, static fn (InsertUri $write): bool => $write->replaceTags($id, $url, $tags));
+    }
+
     private function storeIn(PDO $db, callable $write): bool
     {
         $db->beginTransaction();
@@ -109,7 +124,9 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
         }
         $db = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_TIMEOUT => 1]);
         if ($collection) {
-            ($this->schemaInitializer ?? new SqliteSchemaInitializer())->initializeCollection($db);
+            $initializer = $this->schemaInitializer ?? new SqliteSchemaInitializer();
+            $initializer->initializeCollection($db);
+            $initializer->initializeTags($db);
         } else {
             ($this->schemaInitializer ?? new SqliteSchemaInitializer())->initialize($db);
         }
