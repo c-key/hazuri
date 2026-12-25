@@ -12,7 +12,11 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class SearchAction implements RequestHandlerInterface
 {
-    public function __construct(private SearchUris $search, private bool $collectionMode = false) {}
+    public function __construct(
+        private SearchUris $search,
+        private bool $collectionMode = false,
+        private bool $archiveDispatchEnabled = false,
+    ) {}
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
@@ -38,6 +42,7 @@ final readonly class SearchAction implements RequestHandlerInterface
                 ? $this->search->pageForCollection($context, $text, (int) $page, $details)
                 : $this->search->page(new Username((string) $request->getAttribute('username')), $token, $text, (int) $page, $details);
             return new Response(200, $headers, json_encode([
+                ...($this->collectionMode && $details && $this->archiveDispatchEnabled ? ['archiveDispatchEnabled' => true] : []),
                 'items' => array_slice($rows, 0, 25), 'more' => count($rows) > 25,
             ], JSON_THROW_ON_ERROR));
         } catch (\Throwable) {

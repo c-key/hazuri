@@ -46,6 +46,7 @@ final class AppConfig
         string $urlsSubdir = self::DEFAULT_URLS_SUBDIR,
         string $dbFilename = self::DEFAULT_DB_FILENAME,
         public readonly ?string $collectionRegistryPath = null,
+        public readonly bool $archiveDispatchEnabled = false,
     ) {
         if ($collectionRegistryPath !== null && (!str_starts_with($collectionRegistryPath, '/') || str_contains($collectionRegistryPath, "\0"))) {
             throw new InvalidArgumentException('collection_registry_path must be absolute');
@@ -103,7 +104,11 @@ final class AppConfig
         if ($registry !== null && !is_string($registry)) {
             throw new InvalidArgumentException('Invalid collection_registry_path');
         }
-        return new self($config['storage_dir'], $logDir, $urlsSubdir, $dbFilename, $registry);
+        $dispatch = $config['archive_dispatch_enabled'] ?? false;
+        if (!is_bool($dispatch)) {
+            throw new InvalidArgumentException('Archive dispatch requires explicit boolean opt-in');
+        }
+        return new self($config['storage_dir'], $logDir, $urlsSubdir, $dbFilename, $registry, $dispatch);
     }
 
     public function collectionDir(CollectionId $id): string

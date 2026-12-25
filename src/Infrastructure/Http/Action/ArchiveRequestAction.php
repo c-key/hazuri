@@ -12,7 +12,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class ArchiveRequestAction implements RequestHandlerInterface
 {
-    public function __construct(private SqliteUrlStore $store) {}
+    public function __construct(private SqliteUrlStore $store, private bool $dispatch = false) {}
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
@@ -38,8 +38,9 @@ final readonly class ArchiveRequestAction implements RequestHandlerInterface
         }
         $body = json_decode($raw, false, 4);
         $pending = $body->pending ?? null;
+        $confirmation = $this->dispatch ? 'confirmedSend' : 'confirmedPublic';
         if (!$body instanceof \stdClass || !is_string($body->url ?? null) || !is_bool($pending)
-            || ($pending && ($body->confirmedPublic ?? null) !== true)) {
+            || ($pending && ($body->{$confirmation} ?? null) !== true)) {
             return new Response(400, $headers, '{}');
         }
         try {
@@ -51,6 +52,17 @@ final readonly class ArchiveRequestAction implements RequestHandlerInterface
             return new Response(400, $headers, '{}');
         }
         try {
+            if ($this->dispatch) {
+                $jobs = $this->store->archiveJobs($context->collectionId);
+                if ($jobs === null) {
+                    return new Response(404, $headers, '{}');
+                }
+                $changed = $pending ? $jobs->enqueue($url) : $jobs->cancel($url);
+                if (!$changed) {
+                    return new Response(409, $headers, '{}');
+                }
+                return new Response(200, $headers, $pending ? '{"queued":true}' : '{"queued":false}');
+            }
             $state = $this->store->setArchiveRequest($context->collectionId, $url, $pending);
         } catch (\Throwable) {
             return new Response(503, $headers, '{}');

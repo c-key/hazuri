@@ -60,6 +60,7 @@ async function main() {
                 await expect(items).toHaveCount(1);
                 await expect(items.locator('summary')).toHaveText('Tags: Leseliste, Projekt');
                 const archive = items.getByRole('button', { name: 'Archivierung vormerken' });
+                await expect(items.getByRole('button', { name: 'Wayback-Prüfung beauftragen' })).toHaveCount(0);
                 let confirmation;
                 page.once('dialog', async dialog => {
                     confirmation = dialog.message();

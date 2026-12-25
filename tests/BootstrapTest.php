@@ -277,6 +277,57 @@ final class BootstrapTest extends TestCase
         self::assertTrue(rename($registry, $registry . '.offline'));
         self::assertSame(503, $send('search', $newToken)->getStatusCode());
         self::assertSame(503, $send('urls', 'legacy-fixture', $body)->getStatusCode());
+        $this->expectException(\League\Route\Http\Exception\NotFoundException::class);
+        $send('archive-dispatch', $newToken, $queue, headers: $json);
+    }
+
+    public function testArchiveDispatchRequiresFreshConsentAndDoesNotConvertNominations(): void
+    {
+        $fixture = $this->projectDir . '/config/config.php';
+        $configPhp = file_get_contents(dirname(__DIR__) . '/config/config.php');
+        file_put_contents($fixture, str_replace('return [', "return [\n    'archive_dispatch_enabled' => true,", $configPhp));
+        $container = (new Bootstrap($this->projectDir))->buildContainer();
+        $config = $container->get(AppConfig::class);
+        mkdir(dirname($config->collectionRegistryPath), 0700);
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($config->collectionRegistryPath);
+        $admin->initialize();
+        $issued = $admin->issue(new \App\Domain\Model\Username('alice'));
+        $id = $issued['collectionId'];
+        mkdir($config->collectionDir($id), 0700);
+        $url = new \App\Domain\Model\Url('https://example.org/public-document');
+        $store = $container->get(UrlStore::class);
+        self::assertTrue($store->storeForCollection($id, $url));
+        $router = $container->get(Router::class);
+        $send = static fn (string $route, array $data, string $token) => $router->dispatch(new \Nyholm\Psr7\ServerRequest(
+            'POST', '/users/alice/' . $route,
+            ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'],
+            json_encode(['url' => $url->value()] + $data, JSON_THROW_ON_ERROR),
+        ));
+        $token = $issued['token']->value();
+        $capability = $router->dispatch(new \Nyholm\Psr7\ServerRequest('POST', '/users/alice/search', [
+            'Authorization' => 'Bearer ' . $token, 'X-Bookmark-Details' => '1',
+        ]));
+        self::assertSame(200, $capability->getStatusCode());
+        self::assertTrue(json_decode((string) $capability->getBody(), true, flags: JSON_THROW_ON_ERROR)['archiveDispatchEnabled']);
+        $local = ['pending' => true, 'confirmedPublic' => true];
+        $dispatch = ['pending' => true, 'confirmedSend' => true];
+        self::assertSame(200, $send('archive', $local, $token)->getStatusCode());
+        self::assertSame(401, $send('archive-dispatch', $dispatch, 'invalid')->getStatusCode());
+        self::assertSame(400, $send('archive-dispatch', $local, $token)->getStatusCode());
+        self::assertSame(400, $send('archive-dispatch', ['pending' => true, 'confirmedSend' => 'true'], $token)->getStatusCode());
+        $search = $container->get(\App\Infrastructure\Persistence\Sqlite\Query\SearchUris::class);
+        $context = new \App\Domain\Model\CollectionContext($id);
+        self::assertArrayNotHasKey('dispatch', $search->pageForCollection($context, '', 1, true)[0]['archive']);
+        $queued = $send('archive-dispatch', $dispatch, $token);
+        self::assertSame(200, $queued->getStatusCode());
+        self::assertSame('no-store', $queued->getHeaderLine('Cache-Control'));
+        self::assertJsonStringEqualsJsonString('{"queued":true}', (string) $queued->getBody());
+        self::assertSame(409, $send('archive-dispatch', $dispatch, $token)->getStatusCode());
+        self::assertSame('queued', $search->pageForCollection($context, '', 1, true)[0]['archive']['dispatch']['state']);
+        $cancelled = $send('archive-dispatch', ['pending' => false], $token);
+        self::assertSame(200, $cancelled->getStatusCode());
+        self::assertJsonStringEqualsJsonString('{"queued":false}', (string) $cancelled->getBody());
+        self::assertSame(['pending' => true, 'eligible' => true], $search->pageForCollection($context, '', 1, true)[0]['archive']);
     }
 
     public function testCollectionAcceptanceFromIntakeToPaginatedSearch(): void

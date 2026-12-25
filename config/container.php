@@ -111,6 +111,7 @@ return [
     )),
     SearchAction::class => factory(static fn (ContainerInterface $c): SearchAction => new SearchAction(
         $c->get(SearchUris::class), $c->get(AppConfig::class)->collectionRegistryPath !== null,
+        $c->get(AppConfig::class)->archiveDispatchEnabled,
     )),
     ImportUrlsService::class        => factory(static fn (ContainerInterface $c): ImportUrlsService
         => new ImportUrlsService(
@@ -136,6 +137,9 @@ return [
         $router->map('POST', '/users/{username}/search', $c->get(SearchAction::class))->middleware($auth);
         if ($registry !== null) {
             $router->map('POST', '/users/{username}/archive', new \App\Infrastructure\Http\Action\ArchiveRequestAction($c->get(UrlStore::class)))->middleware($auth);
+            if ($c->get(AppConfig::class)->archiveDispatchEnabled) {
+                $router->map('POST', '/users/{username}/archive-dispatch', new \App\Infrastructure\Http\Action\ArchiveRequestAction($c->get(UrlStore::class), dispatch: true))->middleware($auth);
+            }
             $router->map('POST', '/users/{username}/tags', new \App\Infrastructure\Http\Action\ReplaceBookmarkTagsAction($c->get(UrlStore::class)))->middleware($auth);
         }
         return $router;

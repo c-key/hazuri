@@ -101,6 +101,35 @@ function archiveControl(entry, user, signal) {
     };
     return control;
 }
+function archiveDispatchControl(entry, user, signal, target) {
+    const queued = entry.archive.dispatch?.state === 'queued';
+    const button = document.createElement('button');
+    const status = document.createElement('p');
+    status.setAttribute('aria-live', 'polite');
+    button.type = 'button';
+    button.textContent = queued ? 'Wayback-Auftrag zurückziehen' : 'Wayback-Prüfung beauftragen';
+    button.onclick = async () => {
+        if (button.disabled || signal.aborted) return;
+        if (!queued && !window.confirm(`Diese URL an das Internet Archive übermitteln?\n\n${entry.url}\n\nSchon die Prüfung auf einen vorhandenen Snapshot gibt diese URL weiter. Falls kein aktueller Snapshot vorliegt, kann ein neuer öffentlicher Snapshot angelegt werden. Bestätige nur, wenn die URL öffentlich und zur Weitergabe freigegeben ist.`)) return;
+        button.disabled = true;
+        try {
+            const response = await fetch(`/users/${user}/archive-dispatch`, {
+                method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+                headers: {Authorization: `Bearer ${el('token').value}`, 'Content-Type': 'application/json'},
+                body: JSON.stringify({url: entry.url, pending: !queued, ...(!queued ? {confirmedSend: true} : {})})
+            });
+            if (!response.ok || (await response.json()).queued !== !queued) throw new Error();
+            if (!signal.aborted) await load(target, true);
+        } catch {
+            if (!signal.aborted) status.textContent = 'Änderung nicht bestätigt. Bitte neu suchen und Auftragsstatus prüfen.';
+        } finally {
+            button.disabled = false;
+        }
+    };
+    const control = document.createElement('div');
+    control.append(button, status);
+    return control;
+}
 function archiveDispatchStatus(entry) {
     const dispatch = entry.archive?.dispatch;
     if (!dispatch) return null;
@@ -158,6 +187,10 @@ async function load(target, paging = false) {
                 if (entry.archive?.eligible || entry.archive?.pending) item.append(archiveControl(entry, user, controller.signal));
                 const dispatchStatus = archiveDispatchStatus(entry);
                 if (dispatchStatus) item.append(dispatchStatus);
+                if (data.archiveDispatchEnabled === true && entry.archive &&
+                    (entry.archive.dispatch?.state === 'queued' || (entry.archive.eligible && !entry.archive.dispatch))) {
+                    item.append(archiveDispatchControl(entry, user, controller.signal, target));
+                }
             }
             el('items').append(item);
         }
