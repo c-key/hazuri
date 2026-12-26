@@ -330,6 +330,110 @@ final class BootstrapTest extends TestCase
         self::assertSame(['pending' => true, 'eligible' => true], $search->pageForCollection($context, '', 1, true)[0]['archive']);
     }
 
+    public function testWaybackWorkerOptInAndEmptyQueue(): void
+    {
+        $root = dirname(__DIR__);
+        mkdir($this->projectDir . '/bin', 0700);
+        mkdir($this->projectDir . '/vendor', 0700);
+        self::assertTrue(copy($root . '/bin/wayback-worker.php', $this->projectDir . '/bin/wayback-worker.php'));
+        self::assertTrue(copy($root . '/config/config.php', $this->projectDir . '/config/config.php'));
+        file_put_contents($this->projectDir . '/vendor/autoload.php', '<?php require ' . var_export($root . '/vendor/autoload.php', true) . ';');
+        $private = $this->projectDir . '/storage/credentials';
+        mkdir($private, 0700);
+        $admin = new \App\Infrastructure\Persistence\FileCollectionCredentialAdmin($private . '/registry.json');
+        $admin->initialize();
+        $issued = $admin->issue(new \App\Domain\Model\Username('alice'));
+        $id = $issued['collectionId'];
+        $config = (new Bootstrap($this->projectDir))->buildContainer()->get(AppConfig::class);
+        mkdir($config->collectionDir($id), 0700);
+        $process = proc_open([PHP_BINARY, $this->projectDir . '/bin/wayback-worker.php', '--once', $id->value],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->projectDir);
+        self::assertIsResource($process);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(1, proc_close($process));
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Wayback worker could not run.', $stderr);
+        self::assertFileDoesNotExist($config->storageDir() . '/.wayback.lock');
+        self::assertFileDoesNotExist($config->storageDir() . '/wayback-throttle.sqlite');
+
+        // Enable dispatch but leave the collection empty: the real CLI must not make a request.
+        $fixture = $this->projectDir . '/config/config.php';
+        file_put_contents($fixture, str_replace('return [', "return [\n    'archive_dispatch_enabled' => true,", file_get_contents($fixture)));
+        $store = new SqliteUrlStore($config->storageDir(), config: $config, requireAccount: true);
+        self::assertTrue($store->storeForCollection($id, new \App\Domain\Model\Url('https://example.org/not-queued')));
+        // Disable HTTPS streams in the child as an additional guard against outbound requests.
+        $process = proc_open([PHP_BINARY, '-d', 'allow_url_fopen=0', $this->projectDir . '/bin/wayback-worker.php', '--once', $id->value],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->projectDir, [
+                'HAZURI_WAYBACK_ACCESS_KEY' => bin2hex(random_bytes(8)),
+                'HAZURI_WAYBACK_SECRET_KEY' => bin2hex(random_bytes(8)),
+            ]);
+        self::assertIsResource($process);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $stderr);
+        self::assertSame("No Wayback job processed.\n", $stdout);
+        self::assertSame('', $stderr);
+        self::assertFileExists($config->storageDir() . '/wayback-throttle.sqlite');
+        // A collection with no active binding must not claim a pending job.
+        $url = new \App\Domain\Model\Url('https://example.org/not-queued');
+        $jobs = $store->archiveJobs($id);
+        self::assertNotNull($jobs);
+        self::assertTrue($jobs->enqueue($url));
+
+        $runLockedWorker = function () use ($id): array {
+            $process = proc_open([PHP_BINARY, '-d', 'allow_url_fopen=0', $this->projectDir . '/bin/wayback-worker.php', '--once', $id->value],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->projectDir, [
+                    'HAZURI_WAYBACK_ACCESS_KEY' => bin2hex(random_bytes(8)),
+                    'HAZURI_WAYBACK_SECRET_KEY' => bin2hex(random_bytes(8)),
+                ]);
+            self::assertIsResource($process);
+            $stdout = stream_get_contents($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            return [proc_close($process), $stdout, $stderr];
+        };
+        $lockPath = $config->storageDir() . '/.wayback.lock';
+        self::assertTrue(chmod($lockPath, 0644));
+        [$exit, $stdout, $stderr] = $runLockedWorker();
+        self::assertSame(1, $exit);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Wayback worker could not run.', $stderr);
+        self::assertTrue(chmod($lockPath, 0600));
+
+        $lock = fopen($lockPath, 'r+');
+        self::assertIsResource($lock);
+        try {
+            self::assertTrue(flock($lock, LOCK_EX | LOCK_NB));
+            self::assertSame([75, '', ''], $runLockedWorker());
+        } finally {
+            fclose($lock);
+        }
+
+        $admin->revoke(new \App\Domain\Model\Username('alice'), $id, $issued['tokenId']);
+        $process = proc_open([PHP_BINARY, '-d', 'allow_url_fopen=0', $this->projectDir . '/bin/wayback-worker.php', '--once', $id->value],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->projectDir, [
+                'HAZURI_WAYBACK_ACCESS_KEY' => bin2hex(random_bytes(8)),
+                'HAZURI_WAYBACK_SECRET_KEY' => bin2hex(random_bytes(8)),
+            ]);
+        self::assertIsResource($process);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(1, proc_close($process));
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('Wayback worker could not run.', $stderr);
+        $job = $jobs->claim();
+        self::assertNotNull($job, 'A refused worker must leave the job in the queue');
+        self::assertSame($url->value(), $job['url']);
+    }
+
     public function testCollectionAcceptanceFromIntakeToPaginatedSearch(): void
     {
         self::assertTrue(copy(dirname(__DIR__) . '/config/config.php', $this->projectDir . '/config/config.php'));
