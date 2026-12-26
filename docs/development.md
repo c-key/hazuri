@@ -229,9 +229,30 @@ Der frühere `public/install.php` sollte einen vollständig hochgeladenen Projek
 
 Später stattdessen ein Release in einem separaten Zielverzeichnis erzeugen, einschließlich `bin/`, Migrationen und Produktionsabhängigkeiten. Nur `public/` ausliefern, `storage/` unabhängig erhalten. Kein über HTTP startbarer Datei-Umbau.
 
+## PHP-Qualitätschecks
+
+Nach `composer install` im Projektordner ausführen:
+
+| Befehl | Prüfung |
+| --- | --- |
+| `composer quality:audit` | Prüft die gesperrten Composer-Abhängigkeiten gegen bekannte Advisories; benötigt Zugriff auf die Advisory-Quellen. |
+| `composer quality:phpstan` | Statische Typanalyse auf Stufe 5, einschließlich PHPDoc-Generics. |
+| `composer quality:phpmd` | Meldet große Methoden und Klassen sowie hohe zyklomatische Komplexität. |
+| `composer quality:taint` | Psalm verfolgt erkannte Eingabedaten bis zu sicherheitsrelevanten Ausgaben oder Operationen. |
+
+Die Code-Checks analysieren `src/`, `public/`, `bin/` und `config/`. Die
+PHPMD-Startwerte sind **50 Zeilen pro Methode**, **300 Zeilen pro Klasse**
+(Leerzeilen werden nicht mitgezählt) und **zyklomatische Komplexität 10**.
+Das sind Prüfschwellen für die Durchsicht, keine pauschalen Refactoring-Vorgaben.
+
+Zuerst den Ist-Stand erheben und die Befunde sichten, insbesondere die Abdeckung
+von PSR-7-Eingaben und Importpfaden in der Taint-Analyse. Ein Lauf ohne Meldungen
+ersetzt keine Berechtigungs- und Regressionstests. Erst nach Sichtung der
+Befunde entscheiden, welche neuen Verstöße CI blockieren soll.
+
 ## Tests
 
-Die Anwendung ist mit **PHPUnit 10** getestet (Composer-Dev-Dependency,
+Die Anwendung ist mit **PHPUnit 13** getestet (Composer-Dev-Dependency,
 Konfiguration in `phpunit.xml`, Composer-Autoloader `vendor/autoload.php`).
 
 ### Installation
@@ -249,6 +270,27 @@ vendor\bin\phpunit
 # oder via Composer-Script
 composer test
 ```
+
+### Code Coverage
+
+Mit installiertem Xdebug und `xdebug.mode=coverage` (oder unter Linux/macOS
+`XDEBUG_MODE=coverage`) den Coverage-Lauf starten:
+
+```sh
+XDEBUG_MODE=coverage composer test:coverage
+```
+
+PHPUnit zeigt die Zusammenfassung im Terminal an und schreibt den HTML-Bericht
+nach `build/coverage/html/index.html` sowie Cobertura-XML nach
+`build/coverage/cobertura.xml`. GitHub Actions lädt beide als Artefakt
+`php-coverage` hoch. Der normale Aufruf `composer test` benötigt kein Xdebug.
+
+Gemessen wird der PHP-Anwendungscode in `src/`, einschließlich nicht getesteter
+Dateien; Tests, Bibliotheken und Einstiegsskripte außerhalb von `src/` zählen
+nicht mit. Der HTTP-Smoke-Test und Chromium laufen weiterhin, ihre separaten
+PHP-Prozesse fließen aber nicht in die PHPUnit-Messung ein. Zuerst wird der
+Ist-Stand erhoben, ohne Mindestquote. Abdeckung zeigt ausgeführten Code, nicht
+ob die Assertions fachlich ausreichend sind.
 
 ### Teststruktur
 
