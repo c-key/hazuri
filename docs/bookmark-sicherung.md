@@ -36,6 +36,19 @@ Die JSON-Vorschau enthält URL und Titel, dazu Zähler für exakte Duplikate und
 
   Neue URLs samt Titel landen zuerst in der Inbox (`queued`). Bereits importierte URLs erhalten nur dann einen Titel, wenn keiner gesetzt ist (`titlesAdded`). `alreadyKnownUnchanged` umfasst auch noch nicht importierte Duplikate: Nach Abarbeitung der Inbox kann derselbe HTML-Import erneut laufen, um dort fehlende Titel nachzutragen. Bestehende Titel bleiben unverändert. Die Ausgabe enthält nur Zähler. Exit 75 bedeutet, dass ein Import läuft; Exit 1 kann einen Teilerfolg bedeuten. Nach dem Abgleich den privaten Hazuri-Speicher inklusive Registry sichern und einen Restore prüfen. Kein Schritt kontaktiert die gespeicherten Webseiten oder die Wayback Machine.
 
+## Firefox: offene Tabs aus einer gespeicherten Sitzung übernehmen
+
+1. Eine **Kopie** der gewünschten `sessionstore.jsonlz4` aus dem Firefox-Profil oder einer Sicherung wie `sessionstore-backups/recovery.jsonlz4` im freigegebenen privaten Speicher ablegen. Welche Datei den gewünschten Stand enthält, hängt davon ab, wann Firefox zuletzt gespeichert wurde. Hazuri durchsucht das Profil nicht selbst. Auch bereits dekomprimiertes Firefox-Session-JSON wird unterstützt.
+2. Mit `php bin/firefox-session-preview.php /privat/sitzung.jsonlz4` lokal prüfen. Pro offenem Tab zählt nur die aktuelle Seite, nicht die Zurück-/Vorwärts-Historie. Kürzlich geschlossene Tabs und Fenster, als privat markierte Tabs und Fenster, interne Browserseiten und URLs mit eingebetteten Zugangsdaten werden nicht übernommen. Exakte URL-Duplikate werden zusammengeführt. Das Werkzeug extrahiert nur URL und Titel, keine Formulardaten oder sonstigen Sitzungszustände.
+3. Wenn die Auswahl passt, eine private HTML-Kopie erzeugen und **vor dem Import** auf freigegebene Links reduzieren:
+
+   ```sh
+   umask 077
+   php bin/firefox-session-preview.php --bookmark-html /privat/sitzung.jsonlz4 > /privat/tabs-zur-pruefung.html
+   ```
+
+   Eine vorhandene Ausgabedatei nicht überschreiben. URLs können auch ohne sichtbare Zugangsdaten vertrauliche Pfade, Query-Parameter oder Fragmente enthalten. Nur die geprüfte HTML-Kopie wie in Abschnitt 4 importieren. Weder die Vorschau noch der Import öffnen die Tab-URLs oder senden sie an Wayback. Die Ausgabe ist keine wiederherstellbare Browsersitzung. Native Chrome-, Edge- und Safari-Sitzungsdateien werden noch nicht unterstützt.
+
 ## Geplanter Ausbau nach V1
 
 1. **Titel für neue Einträge:** auf `feature/bookmark-metadata` umgesetzt. `POST /users/{username}/urls` akzeptiert in Sammlungen `title` als optionalen UTF-8-Text (bis 1024 Bytes, keine Steuerzeichen; `null` bedeutet ohne Titel). Alte reine URI-Inboxdateien bleiben lesbar. `POST /users/{username}/search` gibt mit `X-Bookmark-Details: 1` Einträge als `{ "url": "…", "title": null }` aus und durchsucht URL und Titel. Ohne Header bleibt die bisherige URL-Liste unverändert. Normale Duplikate bleiben `409`; der lokale HTML-Import kann fehlende Titel separat ergänzen.
