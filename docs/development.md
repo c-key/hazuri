@@ -250,6 +250,18 @@ von PSR-7-Eingaben und Importpfaden in der Taint-Analyse. Ein Lauf ohne Meldunge
 ersetzt keine Berechtigungs- und Regressionstests. Erst nach Sichtung der
 Befunde entscheiden, welche neuen Verstöße CI blockieren soll.
 
+Der separate GitHub-Actions-Workflow **PHP quality baseline** führt diese vier
+Checks aus und zeigt ihre Ergebnisse in der Job-Zusammenfassung. Einzelne
+Check-Fehler sind während der Bestandsaufnahme nicht blockierend; ein Fehler
+beim Setup oder bei der Installation bleibt ein Job-Fehler. Ein fehlgeschlagener
+Check kann auf einen Befund oder einen Werkzeugfehler hindeuten – maßgeblich
+ist das jeweilige Log. Die bestehende Acceptance-CI bleibt unverändert.
+
+Deptrac, Infection und PHP_CodeSniffer sind als Entwicklungsabhängigkeiten
+installierbar, aber noch nicht Teil dieses Workflows. Das Composer-Plugin
+`infection/extension-installer` bleibt deaktiviert; zusätzliche Infection-
+Erweiterungen werden nicht automatisch registriert.
+
 ## Tests
 
 Die Anwendung ist mit **PHPUnit 13** getestet (Composer-Dev-Dependency,

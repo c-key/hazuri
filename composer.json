@@ -6,6 +6,9 @@
         "psr-4": {"Tests\\": "tests/"}
     },
     "config": {
+        "allow-plugins": {
+            "infection/extension-installer": false
+        },
         "optimize-autoloader": true,
         "sort-packages": true
     },
@@ -24,9 +27,12 @@
         "php-di/php-di": "^7.1"
     },
     "require-dev": {
+        "deptrac/deptrac": "^2.0 || ^3.0 || ^4.0",
+        "infection/infection": "^0.30 || ^0.31 || ^0.32",
         "phpmd/phpmd": "^2.15",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^13.0",
+        "squizlabs/php_codesniffer": "^4.0",
         "vimeo/psalm": "^6.0 || ^7.0"
     },
     "scripts": {

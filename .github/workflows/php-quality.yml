@@ -1,0 +1,65 @@
+name: PHP quality baseline
+
+on:
+  push:
+    branches: [main, feature/collection-identity]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Validate and install locked dependencies
+        run: |
+          composer --no-plugins --no-scripts validate --strict
+          composer --no-plugins --no-scripts install --no-interaction --prefer-dist
+          composer --no-plugins check-platform-reqs
+      - name: Composer audit
+        id: audit
+        continue-on-error: true
+        run: composer --no-plugins quality:audit
+      - name: PHPStan
+        id: phpstan
+        continue-on-error: true
+        run: composer --no-plugins quality:phpstan
+      - name: PHPMD
+        id: phpmd
+        continue-on-error: true
+        run: composer --no-plugins quality:phpmd
+      - name: Psalm taint analysis
+        id: taint
+        continue-on-error: true
+        run: composer --no-plugins quality:taint
+      - name: Summarize baseline outcomes
+        if: ${{ !cancelled() }}
+        env:
+          AUDIT: ${{ steps.audit.outcome }}
+          PHPSTAN: ${{ steps.phpstan.outcome }}
+          PHPMD: ${{ steps.phpmd.outcome }}
+          TAINT: ${{ steps.taint.outcome }}
+        run: |
+          {
+            echo '## PHP quality baseline (informational)'
+            echo '| Check | Outcome |'
+            echo '| --- | --- |'
+            printf '| Composer audit | %s |\n' "$AUDIT"
+            printf '| PHPStan | %s |\n' "$PHPSTAN"
+            printf '| PHPMD | %s |\n' "$PHPMD"
+            printf '| Psalm taint analysis | %s |\n' "$TAINT"
+            echo
+            echo 'An unsuccessful check may indicate findings or a tool error. See the step log.'
+          } >> "$GITHUB_STEP_SUMMARY"
