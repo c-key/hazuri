@@ -41,6 +41,27 @@ final class ResultTest extends TestCase
         self::assertSame($error, $result->fold(static fn() => self::fail(), static fn(object $e) => $e));
     }
 
+    public function testFlatMapPreservesTheResultReturnedByTheCallback(): void
+    {
+        $initial = Result::success(new \stdClass());
+        $success = Result::success(new \stdClass());
+        $failure = Result::failure(new \RuntimeException());
+
+        self::assertSame($success, $initial->flatMap(static fn() => $success));
+        self::assertSame($failure, $initial->flatMap(static fn() => $failure));
+    }
+
+    public function testPredicatePairsAreComplementary(): void
+    {
+        $success = Result::success(new \RuntimeException());
+        $failure = Result::failure(new \stdClass());
+
+        self::assertTrue($success->isSuccess());
+        self::assertFalse($success->isFailure());
+        self::assertFalse($failure->isSuccess());
+        self::assertTrue($failure->isFailure());
+    }
+
     public function testExceptionsPropagate(): void
     {
         $this->expectException(\LogicException::class);
