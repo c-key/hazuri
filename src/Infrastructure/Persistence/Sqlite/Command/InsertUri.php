@@ -76,7 +76,7 @@ final readonly class InsertUri
         $scheme = $this->id('INSERT INTO schemes(name) VALUES (?) ON CONFLICT(name) DO UPDATE SET name=excluded.name RETURNING id', $parts->scheme);
         $hostId = $host ? $this->hostId($host) : null;
         $id = $this->id('INSERT INTO urls(url_hash,scheme,subdomain,domain,domainendung,path) VALUES (?,?,?,?,?,?) ON CONFLICT(url_hash) DO UPDATE SET url_hash=excluded.url_hash RETURNING id',
-            $url->hash(), $parts->scheme, $host?->subdomains ?? '', $host?->domain ?? $host?->name ?? '', $host?->suffix ?? '', $parts->legacyPath());
+            $url->hash(), $parts->scheme, $host->subdomains ?? '', $host->domain ?? $host->name ?? '', $host->suffix ?? '', $parts->legacyPath());
         $this->db->prepare('INSERT INTO uris(url_id,original_uri,scheme_id,host_id,port,path,query,fragment) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(url_id) DO NOTHING')
             ->execute([$id, $url->value(), $scheme, $hostId, $parts->port, $parts->path, $parts->query, $parts->fragment]);
         return $id;

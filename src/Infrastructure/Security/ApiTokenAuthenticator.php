@@ -29,7 +29,7 @@ final class ApiTokenAuthenticator
      * Authentifiziert den Request für den gegebenen Username.
      * Gibt bei Erfolg das zugehörige ApiToken-Objekt zurück, sonst null.
      *
-     * @param array<string,string> $headers
+     * @param array<string,mixed> $headers
      */
     public function authenticate(array $headers, string $username): ?ApiToken
     {

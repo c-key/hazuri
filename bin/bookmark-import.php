@@ -59,8 +59,8 @@ try {
                 $url = new Url($entry['url']);
                 $title = $entry['title'] === null ? null : new BookmarkTitle($entry['title']);
                 $outcome = $inbox->saveForCollection($context, $url, $title)->fold(
-                    static fn (Url $saved): string => 'queued',
-                    static fn (\App\Domain\Port\DuplicateUrl $duplicate): string => $title !== null
+                    static fn (): string => 'queued',
+                    static fn (): string => $title !== null
                         && $store->fillMissingCollectionTitle($context->collectionId, $url, $title)
                         ? 'titlesAdded' : 'alreadyKnownUnchanged',
                 );

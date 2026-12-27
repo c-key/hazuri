@@ -18,7 +18,10 @@ final readonly class Result
      *  @return self<V, never> */
     public static function success(object $value): self
     {
-        return new self($value, null);
+        // A null error leaves no type to infer for the inactive branch.
+        /** @var self<V, never> $result */
+        $result = new self($value, null);
+        return $result;
     }
 
     /** @template F of object
@@ -26,7 +29,10 @@ final readonly class Result
      *  @return self<never, F> */
     public static function failure(object $error): self
     {
-        return new self(null, $error);
+        // A null value leaves no type to infer for the inactive branch.
+        /** @var self<never, F> $result */
+        $result = new self(null, $error);
+        return $result;
     }
 
     public function isSuccess(): bool
