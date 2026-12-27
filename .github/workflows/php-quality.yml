@@ -2,7 +2,7 @@ name: PHP quality baseline
 
 on:
   push:
-    branches: [main, feature/collection-identity]
+    branches: [main, feature/v1]
   pull_request:
   workflow_dispatch:
 

@@ -9,6 +9,8 @@ if (PHP_SAPI !== 'cli') {
 }
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
+$argv = $_SERVER['argv'] ?? [];
+$argc = count($argv);
 if ($argc !== 2 && !($argc === 3 && $argv[1] === '--bookmark-html')) {
     fwrite(STDERR, "Usage: php bin/firefox-session-preview.php [--bookmark-html] LOCAL_SESSION\n");
     exit(2);

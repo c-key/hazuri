@@ -16,7 +16,8 @@ if (PHP_SAPI !== 'cli') {
 }
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
-if ($argc !== 3 || $argv[1] !== '--once') {
+$argv = $_SERVER['argv'] ?? [];
+if (count($argv) !== 3 || $argv[1] !== '--once') {
     fwrite(STDERR, "Usage: php bin/wayback-worker.php --once COLLECTION_ID\n");
     exit(2);
 }

@@ -11,6 +11,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 ini_set('display_errors', '0');
+$argv = $_SERVER['argv'] ?? [];
 $command = $argv[1] ?? '';
 $arguments = match ($command) {
     'init' => [3],
@@ -19,7 +20,7 @@ $arguments = match ($command) {
     'revoke' => [6],
     default => [],
 };
-if (!in_array($argc, $arguments, true)) {
+if (!in_array(count($argv), $arguments, true)) {
     fwrite(STDERR, <<<'USAGE'
 Usage (PATH must be absolute; do not pass an API token):
   php bin/collection-credentials.php init PATH

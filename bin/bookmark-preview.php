@@ -8,7 +8,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-if ($argc !== 2) {
+$argv = $_SERVER['argv'] ?? [];
+if (count($argv) !== 2) {
     fwrite(STDERR, "Usage: php bin/bookmark-preview.php LOCAL_BOOKMARKS.html\n");
     exit(2);
 }

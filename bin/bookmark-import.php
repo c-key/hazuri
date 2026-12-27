@@ -14,7 +14,8 @@ if (PHP_SAPI !== 'cli') {
 }
 ini_set('display_errors', '0');
 ini_set('log_errors', '0');
-if ($argc !== 4 || $argv[1] !== '--apply') {
+$argv = $_SERVER['argv'] ?? [];
+if (count($argv) !== 4 || $argv[1] !== '--apply') {
     fwrite(STDERR, "Usage: php bin/bookmark-import.php --apply COLLECTION_ID REVIEWED_BOOKMARKS.html\nUse bin/bookmark-preview.php to inspect the file first.\n");
     exit(2);
 }
