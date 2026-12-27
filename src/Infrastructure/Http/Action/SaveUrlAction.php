@@ -43,16 +43,9 @@ final class SaveUrlAction implements RequestHandlerInterface
         if ($stream->isSeekable()) {
             $stream->rewind();
         }
-        $raw = '';
-        while (!$stream->eof()) {
-            $chunk = $stream->read(16385 - strlen($raw));
-            if ($chunk === '' && !$stream->eof()) {
-                return $this->json(400, ['error' => 'Incomplete body']);
-            }
-            $raw .= $chunk;
-            if (strlen($raw) > 16384) {
-                return $this->json(413, ['error' => 'Body too large']);
-            }
+        $raw = \App\Infrastructure\Http\RequestBodyReader::read($stream);
+        if (is_int($raw)) {
+            return $this->json($raw, ['error' => $raw === 413 ? 'Body too large' : 'Incomplete body']);
         }
         $body = json_decode($raw, true);
         if (!is_array($body)) {

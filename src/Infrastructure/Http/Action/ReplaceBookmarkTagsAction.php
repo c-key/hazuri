@@ -21,17 +21,9 @@ final readonly class ReplaceBookmarkTagsAction implements RequestHandlerInterfac
         if (!$context instanceof CollectionContext) {
             return new Response(401, $headers, '{}');
         }
-        $stream = $request->getBody();
-        $raw = '';
-        while (!$stream->eof()) {
-            $chunk = $stream->read(16385 - strlen($raw));
-            if ($chunk === '' && !$stream->eof()) {
-                return new Response(400, $headers, '{}');
-            }
-            $raw .= $chunk;
-            if (strlen($raw) > 16384) {
-                return new Response(413, $headers, '{}');
-            }
+        $raw = \App\Infrastructure\Http\RequestBodyReader::read($request->getBody());
+        if (is_int($raw)) {
+            return new Response($raw, $headers, '{}');
         }
         $body = json_decode($raw, false, 4);
         if (!$body instanceof \stdClass || !is_string($body->url ?? null) || !is_array($body->tags ?? null)) {
