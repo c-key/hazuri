@@ -42,8 +42,14 @@ final class ResultBoundaryTest extends TestCase
     {
         $ok = Result::success(new \stdClass());
         self::assertSame($ok, $ok->mapError(static fn() => self::fail()));
+        $original = new \RuntimeException();
         $mapped = new \stdClass();
-        $result = Result::failure(new \stdClass())->mapError(static fn() => $mapped);
+        $seen = [];
+        $result = Result::failure($original)->mapError(static function (\RuntimeException $error) use (&$seen, $mapped): \stdClass {
+            $seen[] = $error;
+            return $mapped;
+        });
+        self::assertSame([$original], $seen);
         self::assertTrue($result->isFailure());
         self::assertSame($mapped, $result->fold(static fn() => self::fail(), static fn(object $error) => $error));
     }

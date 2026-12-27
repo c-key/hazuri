@@ -66,7 +66,13 @@ final readonly class Result
      *  @return self<T, F> */
     public function mapError(callable $transform): self
     {
-        return $this->error === null ? $this : self::failure($transform($this->error));
+        if ($this->error !== null) {
+            return self::failure($transform($this->error));
+        }
+        // Only the success factory creates a Result without an error.
+        /** @var self<T, never> $success */
+        $success = $this;
+        return $success;
     }
 
     /** @template R
