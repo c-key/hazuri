@@ -95,11 +95,8 @@ return [
     UrlStore::class => factory(static fn (ContainerInterface $c): UrlStore
         => new SqliteUrlStore(
             $c->get(AppConfig::class)->storageDir(),
-            $c->get(LoggerInterface::class),
-            null,
-            null,
-            $c->get(AppConfig::class),
-            true
+            config: $c->get(AppConfig::class),
+            requireAccount: true,
         )),
 
     ApiTokenAuthenticator::class    => autowire(),

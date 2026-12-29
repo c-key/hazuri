@@ -7,7 +7,6 @@ use App\Domain\Model\{ApiToken,BookmarkTitle,CollectionId,Url,Username};
 use App\Domain\Port\{CollectionUrlStore, UrlStore};
 use App\Infrastructure\Persistence\Sqlite\Command\InsertUri;
 use PDO;
-use Psr\Log\LoggerInterface;
 
 final class SqliteUrlStore implements UrlStore, CollectionUrlStore
 {
@@ -16,7 +15,6 @@ final class SqliteUrlStore implements UrlStore, CollectionUrlStore
 
     public function __construct(
         string $baseDir,
-        private readonly ?LoggerInterface $logger = null,
         private readonly ?SqliteSchemaInitializer $schemaInitializer = null,
         private readonly ?UrlProcessor $urlProcessor = null,
         ?AppConfig $config = null,

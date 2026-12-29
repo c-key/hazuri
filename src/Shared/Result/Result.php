@@ -69,9 +69,9 @@ final readonly class Result
         if ($this->error !== null) {
             return self::failure($transform($this->error));
         }
-        // Only the success factory creates a Result without an error.
+        // No error is stored, so changing the error type preserves this instance.
         /** @var self<T, never> $success */
-        $success = $this;
+        $success = $this; // @phpstan-ignore varTag.nativeType (The native $this type retains E even after the null check.)
         return $success;
     }
 
