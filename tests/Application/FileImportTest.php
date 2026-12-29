@@ -102,6 +102,23 @@ final class FileImportTest extends TestCase
         self::assertSame(0, (new ImportUrlsService($this->base, $store))->import()->failed());
     }
 
+    public function testOversizedInboxEntryIsQuarantinedWithoutStoring(): void
+    {
+        self::assertTrue($this->submit());
+        $oversized = str_pad($this->url->value(), 2049, 'a');
+        self::assertSame(2049, file_put_contents($this->file, $oversized));
+        $store = $this->createMock(\App\Domain\Port\UrlStore::class);
+        $store->expects(self::never())->method('store');
+        $store->expects(self::never())->method('storeByHash');
+
+        $stats = (new ImportUrlsService($this->base, $store))->import();
+        self::assertSame(1, $stats->failed());
+        self::assertSame(0, $stats->imported());
+        self::assertFileDoesNotExist($this->file . '.processing');
+        self::assertFileDoesNotExist($this->file . '.done');
+        self::assertSame($oversized, file_get_contents($this->file . '.invalid'));
+    }
+
     public function testRetryAfterTemporaryFailure(): void
     {
         self::assertTrue($this->submit());

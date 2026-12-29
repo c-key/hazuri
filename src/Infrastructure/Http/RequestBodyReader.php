@@ -13,12 +13,14 @@ final class RequestBodyReader
     public static function read(StreamInterface $stream): string|int
     {
         $body = '';
+        $emptyRead = false;
         while (!$stream->eof()) {
-            $chunk = $stream->read(self::MAX_BYTES + 1 - strlen($body));
-            if ($chunk === '') {
-                // Reading can change EOF; an empty read alone is not enough.
-                return $stream->eof() ? $body : 400;
+            // Check EOF after an empty read, before deciding the stream stalled.
+            if ($emptyRead) {
+                return 400;
             }
+            $chunk = $stream->read(self::MAX_BYTES + 1 - strlen($body));
+            $emptyRead = $chunk === '';
             $body .= $chunk;
             if (strlen($body) > self::MAX_BYTES) {
                 return 413;

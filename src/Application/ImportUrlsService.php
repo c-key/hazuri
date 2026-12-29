@@ -81,12 +81,15 @@ final readonly class ImportUrlsService
         }
         $title = null;
         try {
+            if (strlen($raw) > $limit) {
+                throw new InvalidArgumentException('Inbox entry exceeds size limit');
+            }
             if ($file instanceof CollectionUrlFile) {
                 [$url, $title] = CollectionInboxPayload::decode($raw);
             } else {
                 $url = new Url($raw);
             }
-            if (strlen($raw) > $limit || !hash_equals(basename($path), $url->hash())) {
+            if (!hash_equals(basename($path), $url->hash())) {
                 throw new InvalidArgumentException('Invalid inbox entry');
             }
         } catch (InvalidArgumentException) {

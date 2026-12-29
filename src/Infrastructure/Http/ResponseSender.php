@@ -13,6 +13,7 @@ use Psr\Http\Message\ResponseInterface;
  */
 final class ResponseSender implements SapiEmitter
 {
+    #[\Override]
     public function send(ResponseInterface $response): void
     {
         http_response_code($response->getStatusCode());

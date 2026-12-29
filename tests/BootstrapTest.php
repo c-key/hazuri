@@ -211,6 +211,7 @@ final class BootstrapTest extends TestCase
         $details = ['X-Bookmark-Details' => '1', 'X-Search' => rawurlencode('Notizen')];
         $withTitle = $send('search', $newToken, headers: $details);
         self::assertSame(200, $withTitle->getStatusCode());
+        self::assertSame('application/json', $withTitle->getHeaderLine('Content-Type'));
         self::assertSame(['items' => [['url' => $uri, 'title' => $title, 'tags' => [], 'archive' => ['pending' => false, 'eligible' => true]]], 'more' => false], json_decode((string) $withTitle->getBody(), true, flags: JSON_THROW_ON_ERROR));
 
         $json = ['Content-Type' => 'application/json'];
@@ -552,6 +553,26 @@ final class BootstrapTest extends TestCase
             [$headers, $body] = $send('/users/alice/search', 'POST', ['Authorization: Bearer ' . $token]);
             self::assertStringContainsString(' 200 ', $headers[0]);
             self::assertJsonStringEqualsJsonString('{"items":[],"more":false}', $body);
+
+            // The real SAPI must send stored bookmark text as JSON, not HTML.
+            $url = new \App\Domain\Model\Url('https://example.org/notes');
+            $title = new \App\Domain\Model\BookmarkTitle('Notizen <Entwurf> & Grüße');
+            $store = (new Bootstrap($this->projectDir))->buildContainer()->get(UrlStore::class);
+            self::assertTrue($store->storeForCollection($issued['collectionId'], $url, $title));
+            [$headers, $body] = $send('/users/alice/search', 'POST', [
+                'Authorization: Bearer ' . $token,
+                'X-Bookmark-Details: 1',
+            ]);
+            self::assertStringContainsString(' 200 ', $headers[0]);
+            $headers = array_map('strtolower', $headers);
+            self::assertSame(['content-type: application/json'], array_values(array_filter(
+                $headers, static fn (string $header): bool => str_starts_with($header, 'content-type:'),
+            )));
+            self::assertContains('x-content-type-options: nosniff', $headers);
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+            self::assertCount(1, $data['items']);
+            self::assertSame($url->value(), $data['items'][0]['url']);
+            self::assertSame($title->value, $data['items'][0]['title']);
         } finally {
             proc_terminate($server);
             proc_close($server);
