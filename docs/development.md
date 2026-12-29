@@ -251,16 +251,30 @@ ersetzt keine Berechtigungs- und Regressionstests. Erst nach Sichtung der
 Befunde entscheiden, welche neuen Verstöße CI blockieren soll.
 
 Der separate GitHub-Actions-Workflow **PHP quality baseline** führt diese vier
-Checks aus und zeigt ihre Ergebnisse in der Job-Zusammenfassung. Einzelne
-Check-Fehler sind während der Bestandsaufnahme nicht blockierend; ein Fehler
-beim Setup oder bei der Installation bleibt ein Job-Fehler. Ein fehlgeschlagener
-Check kann auf einen Befund oder einen Werkzeugfehler hindeuten – maßgeblich
-ist das jeweilige Log. Die bestehende Acceptance-CI bleibt unverändert.
+Checks aus und zeigt ihre Ergebnisse in der Job-Zusammenfassung. Ein Fehler
+bei Composer Audit, PHPStan, Setup oder Installation lässt den Job fehlschlagen.
+PHPMD und Psalm bleiben informativ. Nach erfolgreicher Installation werden
+alle vier Checks auch dann ausgeführt, wenn ein vorheriger Check fehlschlägt.
+Ein fehlgeschlagener Check kann auf einen Befund oder einen Werkzeugfehler
+hindeuten – maßgeblich ist das jeweilige Log. Ob der Job auch das Mergen
+blockiert, hängt von den GitHub-Branchregeln ab. Die [Acceptance-CI](runtime.md#automatische-kompatibilitätsprüfung)
+prüft beide PHP-Versionen separat.
 
 Deptrac, Infection und PHP_CodeSniffer sind als Entwicklungsabhängigkeiten
 installierbar, aber noch nicht Teil dieses Workflows. Das Composer-Plugin
 `infection/extension-installer` bleibt deaktiviert; zusätzliche Infection-
 Erweiterungen werden nicht automatisch registriert.
+
+### Weitere Werkzeuge: Aufnahme und Prüfung
+
+| Werkzeug | Nächster Schritt |
+| --- | --- |
+| Composer Require Checker | Der separate Workflow **Composer dependency checks** startet bei Pull Requests und installiert das Werkzeug getrennt von Hazuris Lockdatei. Installation und Scan werden informativ ausgewiesen. Beim Erstlauf Scanbereich und Meldungen prüfen, insbesondere die Einstiegspunkte in `public/`, `bin/` und `config/`. |
+| Composer Unused | Im selben Workflow manuell mit `unused` starten. Treffer mit PHP-DI, Autowiring, Konfiguration und CLI-Einstiegspunkten abgleichen; nichts automatisch entfernen. |
+| PHPCompatibility | Erst mit PHPCS 4 laden und die Regelabdeckung für PHP 8.5/8.6 prüfen. Ergänzt Laufzeittests, ersetzt sie nicht. |
+| Dead Code Detector | In einem separaten Probelauf mit der vorhandenen PHPStan-Konfiguration testen. DI-Container, Routenregistrierung und CLI prüfen, bevor gemeldeter Code entfernt wird. |
+| Rector | Nur für ein konkretes Refactoring zuerst im Dry-Run einsetzen. Diff und Auswirkungen auf Tests prüfen; kein Dauercheck. |
+| `phpcs-security-audit` | Außerhalb des Projekts auf PHP 8.5 mit PHPCS 4 installieren und das Ruleset laden. Erst bei erfolgreichem Smoke-Test einen informativen Lauf über den Anwendungscode erwägen und Befunde mit Psalm Taint vergleichen. |
 
 ## Tests
 

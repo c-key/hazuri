@@ -4,7 +4,7 @@ Zielplattform laut Composer: genau die beiden Minor-Reihen 8.5.x und 8.6.x, jewe
 
 ## Vorbereitung für Betreiber
 
-Die Lockdatei ist versioniert. In einer getrennten Build-Umgebung `composer install` und `composer validate` verwenden. Die Installation aus der Lockdatei sowie die Tests mit PHP 8.5.13 und PHPUnit 13.5.2 waren erfolgreich. PHP 8.6 ist noch nicht geprüft. Nicht mit --ignore-platform-reqs arbeiten. Je Version composer validate, composer check-platform-reqs, PHP-Lint und PHPUnit mit E_ALL ausführen. Zusätzlich CLI-Import gegen temporären Speicher und Produktionseinrichtung mit erneuertem PHP-DI-Cache prüfen. Erst dann deployen.
+Die Lockdatei ist versioniert. In einer getrennten Build-Umgebung `composer install` und `composer validate` verwenden. Nicht mit --ignore-platform-reqs arbeiten. Je Version composer validate, composer check-platform-reqs, PHP-Lint und PHPUnit mit E_ALL ausführen. Zusätzlich CLI-Import gegen temporären Speicher und Produktionseinrichtung mit erneuertem PHP-DI-Cache prüfen. Erst dann deployen.
 
 ## Automatische Kompatibilitätsprüfung
 
@@ -13,7 +13,9 @@ HTTP-Smoke-Test unter PHP 8.5 und 8.6 aus. Nur PHP 8.5 erzeugt das Coverage-Arte
 `php-coverage`; PHP 8.6 benötigt dafür kein Xdebug. Der unabhängige Chromium-Job
 startet die Anwendung unter PHP 8.5 mit `composer install --no-dev` und prüft
 Desktop- und Mobilansicht. Ein konfigurierter Job ist kein Testnachweis:
-Maßgeblich sind die Ergebnisse der einzelnen Jobs. Die Hosting-Abnahme bleibt separat.
+Maßgeblich sind die Ergebnisse der einzelnen Jobs. In [Run 52595272007](https://github.com/c-key/hazuri/actions/runs/52595272007)
+bestand jede PHP-Version 205 Tests mit 835 Assertions einschließlich HTTP-Smoke;
+auch Chromium mit Produktionsabhängigkeiten war erfolgreich. Die Hosting-Abnahme bleibt separat.
 
 Der manuelle Workflow **PHP architecture and mutation trial** prüft mit Deptrac
 zunächst die Klassen unter `src/`. Nicht zugeordnete Abhängigkeiten und derzeitige

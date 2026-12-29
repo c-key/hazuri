@@ -1,0 +1,81 @@
+name: Composer dependency checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      unused:
+        description: Run the optional Composer Unused review
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  require-checker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Install Hazuri dependencies from lockfile
+        run: composer --no-plugins --no-scripts install --no-interaction --prefer-dist
+      - name: Install Composer Require Checker separately
+        id: install
+        continue-on-error: true
+        run: |
+          tools="$RUNNER_TEMP/hazuri-require-checker"
+          mkdir -p "$tools"
+          composer --working-dir="$tools" --no-plugins --no-scripts require --no-interaction --prefer-dist 'maglnet/composer-require-checker:^4'
+      - name: Check direct dependency declarations
+        if: steps.install.outcome == 'success'
+        id: check
+        continue-on-error: true
+        run: php "$RUNNER_TEMP/hazuri-require-checker/vendor/bin/composer-require-checker" check composer.json
+      - name: Summarize informational check
+        if: ${{ !cancelled() }}
+        env:
+          INSTALL: ${{ steps.install.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          printf 'Composer Require Checker (informational): installation `%s`, scan `%s`. See step logs for findings or tool errors.\n' "$INSTALL" "$CHECK" >> "$GITHUB_STEP_SUMMARY"
+
+  unused:
+    if: github.event_name == 'workflow_dispatch' && inputs.unused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - name: Install Hazuri dependencies from lockfile
+        run: composer --no-plugins --no-scripts install --no-interaction --prefer-dist
+      - name: Install Composer Unused separately
+        run: |
+          tools="$RUNNER_TEMP/hazuri-composer-unused"
+          mkdir -p "$tools"
+          composer --working-dir="$tools" --no-plugins --no-scripts require --no-interaction --prefer-dist 'composer-unused/composer-unused:^0.9'
+      - name: Scan for potentially unused dependencies
+        id: scan
+        continue-on-error: true
+        run: php "$RUNNER_TEMP/hazuri-composer-unused/vendor/bin/composer-unused"
+      - name: Summarize optional review
+        if: ${{ !cancelled() }}
+        env:
+          SCAN: ${{ steps.scan.outcome }}
+        run: |
+          printf 'Composer Unused scan: `%s`. Review findings manually, including PHP-DI, configuration and CLI entry points. See the scan log.\n' "$SCAN" >> "$GITHUB_STEP_SUMMARY"
