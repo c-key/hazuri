@@ -6,6 +6,21 @@ Zielplattform laut Composer: genau die beiden Minor-Reihen 8.5.x und 8.6.x, jewe
 
 Die Lockdatei ist versioniert. In einer getrennten Build-Umgebung `composer install` und `composer validate` verwenden. Die Installation aus der Lockdatei sowie die Tests mit PHP 8.5.13 und PHPUnit 13.5.2 waren erfolgreich. PHP 8.6 ist noch nicht geprüft. Nicht mit --ignore-platform-reqs arbeiten. Je Version composer validate, composer check-platform-reqs, PHP-Lint und PHPUnit mit E_ALL ausführen. Zusätzlich CLI-Import gegen temporären Speicher und Produktionseinrichtung mit erneuertem PHP-DI-Cache prüfen. Erst dann deployen.
 
+## Automatische Kompatibilitätsprüfung
+
+Der Workflow **V1 acceptance** führt dieselbe PHPUnit-Suite einschließlich
+HTTP-Smoke-Test unter PHP 8.5 und 8.6 aus. Nur PHP 8.5 erzeugt das Coverage-Artefakt
+`php-coverage`; PHP 8.6 benötigt dafür kein Xdebug. Der unabhängige Chromium-Job
+startet die Anwendung unter PHP 8.5 mit `composer install --no-dev` und prüft
+Desktop- und Mobilansicht. Ein konfigurierter Job ist kein Testnachweis:
+Maßgeblich sind die Ergebnisse der einzelnen Jobs. Die Hosting-Abnahme bleibt separat.
+
+Der manuelle Workflow **PHP architecture and mutation trial** prüft mit Deptrac
+zunächst die Klassen unter `src/`. Nicht zugeordnete Abhängigkeiten und derzeitige
+Schichtverstöße sind Teil der Bestandsaufnahme (etwa der direkte Zugriff von
+`ProcessArchiveJob` auf SQLite-Klassen). Infection untersucht `src/Shared/Result`
+und `src/Application`, ohne Mindestquote. Beide Checks sind informativ.
+
 ## Native URI: Entscheidung vor dem Umschalten
 
 `tests/Infrastructure/Persistence/NativeUriTest.php` vergleicht RFC-3986-Komponenten mit dem bestehenden `UrlProcessor`. RFC 3986 passt besser als eine browserorientierte Normalisierung zu Mail, Telefon und URNs. Der Parser allein ersetzt keine fachliche Prüfung: absolute URI verlangen, HTTP(S) nur mit Host, separate Regeln für anklickbare Schemes. Den angenommenen Originalstring und seinen Hash unverändert übernehmen, nie aus normalisierten Komponenten rückrechnen. Die API nutzt für `tel:`, `mailto:` und `urn:` die native RFC-3986-Syntaxprüfung mit nichtleerem Pfad, für andere erlaubte Schemes FILTER_VALIDATE_URL. Das ist keine Prüfung der Erreichbarkeit oder der fachlichen Gültigkeit einer Telefonnummer. Auf beiden Zielversionen insbesondere fehlende und leere Werte unterscheiden. Danach Grenzfälle für IDN, Prozentkodierung und historische Eingabedateien ergänzen.

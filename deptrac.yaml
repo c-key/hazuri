@@ -1,0 +1,25 @@
+deptrac:
+  paths: [./src]
+  layers:
+    - name: Shared
+      collectors: [{type: directory, value: 'src/Shared/.*'}]
+    - name: Domain
+      collectors: [{type: directory, value: 'src/Domain/.*'}]
+    - name: Configuration
+      collectors: [{type: directory, value: 'src/Config/.*'}]
+    - name: Application
+      collectors: [{type: directory, value: 'src/Application/.*'}]
+    - name: Persistence
+      collectors: [{type: directory, value: 'src/Infrastructure/Persistence/.*'}]
+    - name: Adapters
+      collectors: [{type: directory, value: 'src/Infrastructure/(Http|Security|Archive)/.*'}]
+    - name: Composition
+      collectors: [{type: directory, value: 'src/Bootstrap\.php$'}]
+  ruleset:
+    Shared: []
+    Domain: [Shared]
+    Configuration: [Domain]
+    Application: [Domain, Shared, Configuration]
+    Persistence: [Application, Domain, Shared, Configuration]
+    Adapters: [Application, Domain, Shared, Configuration, Persistence]
+    Composition: [Shared, Domain, Configuration, Application, Persistence, Adapters]

@@ -1,0 +1,6 @@
+{
+    "source": {"directories": ["src/Shared/Result", "src/Application"]},
+    "mutators": {"@default": true},
+    "logs": {"text": "build/infection.txt", "summary": "build/infection-summary.txt"},
+    "tmpDir": "build/infection"
+}
