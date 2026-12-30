@@ -265,6 +265,40 @@ installierbar, aber noch nicht Teil dieses Workflows. Das Composer-Plugin
 `infection/extension-installer` bleibt deaktiviert; zusätzliche Infection-
 Erweiterungen werden nicht automatisch registriert.
 
+Der manuelle GitHub-Actions-Workflow **PHP architecture and mutation trial**
+führt Deptrac und Infection auf `feature/v1` aus, wenn dieser Branch beim
+Start ausgewählt wird. Beide Ergebnisse sind informativ. Maßgeblich sind die
+Schritt-Logs und, für Infection, das Artefakt `mutation-reports`. Alternativ
+lokal nach `composer install` mit Xdebug ausführen:
+
+```sh
+vendor/bin/deptrac analyse --no-progress --report-uncovered
+mkdir -p build/infection
+XDEBUG_MODE=coverage vendor/bin/infection --threads=2 --no-progress
+```
+
+### Befunde priorisieren
+
+Die [Quality Baseline für `efc8f84`](https://github.com/c-key/hazuri/actions/runs/52618293740)
+ist grün für Composer Audit und PHPStan, nicht für die informativen Checks
+PHPMD und Psalm. Die [Acceptance-CI desselben Stands](https://github.com/c-key/hazuri/actions/runs/52618293741)
+meldet 84,36 % Zeilenabdeckung (1.095 von 1.298); das ist kein Messwert für spätere Commits.
+
+1. **Ausgabegrenzen:** Psalm-Befunde an `ResponseSender` vom konkreten Aufrufer
+   bis zu Header und Body verfolgen. Für HTML die kontextgerechte Kodierung
+   überprüfen, für JSON die Erzeugung und den Content-Type. Nicht im gemeinsamen
+   Emitter pauschal escapen oder Meldungen unterdrücken.
+2. **Datei- und Netzwerkgrenzen:** Bei Registry, Inbox und SQLite unterscheiden,
+   welche Teile aus vertrauenswürdiger Konfiguration stammen und welche aus
+   Eingaben abgeleitet werden. Abgleich mit Pfadvalidierung und vorhandenen
+   Regressionstests; einen Taint-Befund erst danach einstufen. Timing-Warnungen
+   im Registry-CLI getrennt von Vergleichen im HTTP-Authentifizierungspfad prüfen.
+3. **Komplexität:** Archiv-Anfrage und Inbox-Scan sind inzwischen in
+   abgegrenzte Verantwortlichkeiten geteilt und durch Regressionstests
+   abgesichert. PHPMD auf dem neuen Stand erneut ausführen. Danach
+   Import-Handshake und Wayback-Transport prüfen. Beim Transport keine echten
+   Archiv-Anfragen in automatisierten Tests auslösen.
+
 ### Weitere Werkzeuge: Aufnahme und Prüfung
 
 | Werkzeug | Nächster Schritt |
