@@ -47,7 +47,11 @@ Die JSON-Vorschau enthält URL und Titel, dazu Zähler für exakte Duplikate und
    php bin/firefox-session-preview.php --bookmark-html /privat/sitzung.jsonlz4 > /privat/tabs-zur-pruefung.html
    ```
 
-   Eine vorhandene Ausgabedatei nicht überschreiben. URLs können auch ohne sichtbare Zugangsdaten vertrauliche Pfade, Query-Parameter oder Fragmente enthalten. Nur die geprüfte HTML-Kopie wie in Abschnitt 4 importieren. Weder die Vorschau noch der Import öffnen die Tab-URLs oder senden sie an Wayback. Die Ausgabe ist keine wiederherstellbare Browsersitzung. Native Chrome-, Edge- und Safari-Sitzungsdateien werden noch nicht unterstützt.
+   Eine vorhandene Ausgabedatei nicht überschreiben. URLs können auch ohne sichtbare Zugangsdaten vertrauliche Pfade, Query-Parameter oder Fragmente enthalten. Nur die geprüfte HTML-Kopie wie in Abschnitt 4 importieren. Weder die Vorschau noch der Import öffnen die Tab-URLs oder senden sie an Wayback. Die Ausgabe ist keine wiederherstellbare Browsersitzung. Native Chrome- und Edge-Sitzungsdateien werden nicht unterstützt.
+
+### Safari: lokale Vorschau für ältere Sitzungsdateien
+
+`php bin/firefox-session-preview.php --safari /privat/LastSession.xml` liest eine lokale Kopie einer älteren Safari-`LastSession.plist` im XML-Format (`SessionWindows` / `TabStates`, maximal 8 MiB, PHP 8.5+ mit DOM). Auf macOS kann `plutil -convert xml1 -o /privat/LastSession.xml /privat/LastSession.plist` eine separate XML-Datei aus einer binären Kopie erzeugen. Aktuelle Safari-Sitzungsdatenbanken werden nicht unterstützt. Mit `--safari --bookmark-html` lässt sich dieselbe Vorschau als HTML ausgeben. Ausgabe privat halten und vor dem Import manuell prüfen.
 
 ## Geplanter Ausbau nach V1
 

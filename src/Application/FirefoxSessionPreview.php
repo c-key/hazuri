@@ -39,34 +39,29 @@ final class FirefoxSessionPreview
                 if (++$seen > self::MAX_TABS) {
                     throw new InvalidArgumentException('Session exceeds 10000 open tabs.');
                 }
-                $index = $tab->index ?? null;
-                $entries = $tab->entries ?? null;
-                if (!empty($window->isPrivate) || !empty($tab->isPrivate) || !is_int($index) || $index < 1 || !is_array($entries)) {
-                    ++$ignored;
-                    continue;
-                }
-                $entry = $entries[$index - 1] ?? null;
-                $url = $entry->url ?? null;
-                if (!is_string($url) || strlen($url) > 2048 || preg_match('/[\x00-\x20\x7f]/', $url)
-                    || filter_var($url, FILTER_VALIDATE_URL) === false
-                    || !in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true)
-                    || parse_url($url, PHP_URL_USER) !== null || parse_url($url, PHP_URL_PASS) !== null) {
-                    ++$ignored;
-                    continue;
-                }
-                $title = is_string($entry->title ?? null) ? trim($entry->title) : null;
-                if ($title === '' || ($title !== null && (strlen($title) > 1024 || preg_match('/\p{Cc}/u', $title)))) {
-                    $title = null;
-                }
-                if (isset($items[$url])) {
-                    ++$duplicates;
-                    $items[$url]['title'] ??= $title;
-                    continue;
-                }
-                $items[$url] = ['url' => $url, 'title' => $title];
+                $entry = self::currentEntry($window, $tab);
+                SessionPreviewItems::add($items, $ignored, $duplicates, $entry->url ?? null, $entry->title ?? null);
             }
         }
         return ['items' => array_values($items), 'duplicates' => $duplicates, 'ignored' => $ignored];
+    }
+
+    private static function currentEntry(\stdClass $window, mixed $tab): ?\stdClass
+    {
+        if (!$tab instanceof \stdClass || !empty($window->isPrivate) || !empty($tab->isPrivate)) {
+            return null;
+        }
+        $entries = $tab->entries ?? null;
+        $index = $tab->index ?? null;
+        if (!is_array($entries)) {
+            return null;
+        }
+        // Older plain-JSON snapshots can omit the index when there is only one entry.
+        if (!property_exists($tab, 'index') && count($entries) === 1) {
+            $index = 1;
+        }
+        $entry = is_int($index) && $index >= 1 ? ($entries[$index - 1] ?? null) : null;
+        return $entry instanceof \stdClass ? $entry : null;
     }
 
     /** @param list<array{url:string,title:?string}> $items */

@@ -31,6 +31,22 @@ final class FirefoxSessionPreviewTest extends TestCase
         self::assertSame($result['items'], BookmarkHtmlPreview::parse($html)['items']);
     }
 
+    public function testAcceptsAnOmittedIndexOnlyForAnUnambiguousEntry(): void
+    {
+        $input = <<<'JSON'
+            {"windows":[{"tabs":[
+                {"entries":[{"url":"https://example.test/only"}]},
+                {"entries":[{"url":"https://example.test/first"},{"url":"https://example.test/second"}]},
+                {"index":null,"entries":[{"url":"https://example.test/invalid"}]}
+            ]}]}
+            JSON;
+        self::assertSame([
+            'items' => [['url' => 'https://example.test/only', 'title' => null]],
+            'duplicates' => 0,
+            'ignored' => 2,
+        ], FirefoxSessionPreview::parse($input));
+    }
+
     public function testReadsJsonLz4WithAnOverlappingMatch(): void
     {
         $head = '{"windows":[';
