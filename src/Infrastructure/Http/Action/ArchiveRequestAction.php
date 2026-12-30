@@ -14,6 +14,7 @@ final readonly class ArchiveRequestAction implements RequestHandlerInterface
 {
     public function __construct(private SqliteUrlStore $store, private bool $dispatch = false) {}
 
+    #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $headers = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
@@ -28,32 +29,14 @@ final readonly class ArchiveRequestAction implements RequestHandlerInterface
         if (is_int($raw)) {
             return new Response($raw, $headers, '{}');
         }
-        $body = json_decode($raw, false, 4);
-        $pending = $body->pending ?? null;
-        $confirmation = $this->dispatch ? 'confirmedSend' : 'confirmedPublic';
-        if (!$body instanceof \stdClass || !is_string($body->url ?? null) || !is_bool($pending)
-            || ($pending && ($body->{$confirmation} ?? null) !== true)) {
+        $input = $this->parseRequest($raw);
+        if ($input === null) {
             return new Response(400, $headers, '{}');
         }
-        try {
-            $url = new Url($body->url);
-        } catch (\InvalidArgumentException) {
-            return new Response(400, $headers, '{}');
-        }
-        if ($pending && !ArchiveCandidate::allows($url->value())) {
-            return new Response(400, $headers, '{}');
-        }
+        [$url, $pending] = $input;
         try {
             if ($this->dispatch) {
-                $jobs = $this->store->archiveJobs($context->collectionId);
-                if ($jobs === null) {
-                    return new Response(404, $headers, '{}');
-                }
-                $changed = $pending ? $jobs->enqueue($url) : $jobs->cancel($url);
-                if (!$changed) {
-                    return new Response(409, $headers, '{}');
-                }
-                return new Response(200, $headers, $pending ? '{"queued":true}' : '{"queued":false}');
+                return $this->updateDispatch($context, $url, $pending, $headers);
             }
             $state = $this->store->setArchiveRequest($context->collectionId, $url, $pending);
         } catch (\Throwable) {
@@ -61,5 +44,40 @@ final readonly class ArchiveRequestAction implements RequestHandlerInterface
         }
         return $state === null ? new Response(404, $headers, '{}')
             : new Response(200, $headers, $state ? '{"pending":true}' : '{"pending":false}');
+    }
+
+    /** @return array{Url, bool}|null */
+    private function parseRequest(string $raw): ?array
+    {
+        $body = json_decode($raw, false, 4);
+        if (!$body instanceof \stdClass) {
+            return null;
+        }
+        $value = $body->url ?? null;
+        $pending = $body->pending ?? null;
+        $confirmation = $this->dispatch ? 'confirmedSend' : 'confirmedPublic';
+        if (!is_string($value) || !is_bool($pending) || ($pending && ($body->{$confirmation} ?? null) !== true)) {
+            return null;
+        }
+        try {
+            $url = new Url($value);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+        return $pending && !ArchiveCandidate::allows($url->value()) ? null : [$url, $pending];
+    }
+
+    /** @param array<string, string> $headers */
+    private function updateDispatch(CollectionContext $context, Url $url, bool $pending, array $headers): ResponseInterface
+    {
+        $jobs = $this->store->archiveJobs($context->collectionId);
+        if ($jobs === null) {
+            return new Response(404, $headers, '{}');
+        }
+        $changed = $pending ? $jobs->enqueue($url) : $jobs->cancel($url);
+        if (!$changed) {
+            return new Response(409, $headers, '{}');
+        }
+        return new Response(200, $headers, $pending ? '{"queued":true}' : '{"queued":false}');
     }
 }

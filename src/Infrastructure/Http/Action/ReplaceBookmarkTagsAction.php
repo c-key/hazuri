@@ -14,6 +14,7 @@ final readonly class ReplaceBookmarkTagsAction implements RequestHandlerInterfac
 {
     public function __construct(private SqliteUrlStore $store) {}
 
+    #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $headers = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
@@ -26,12 +27,17 @@ final readonly class ReplaceBookmarkTagsAction implements RequestHandlerInterfac
             return new Response($raw, $headers, '{}');
         }
         $body = json_decode($raw, false, 4);
-        if (!$body instanceof \stdClass || !is_string($body->url ?? null) || !is_array($body->tags ?? null)) {
+        if (!$body instanceof \stdClass) {
+            return new Response(400, $headers, '{}');
+        }
+        $value = $body->url ?? null;
+        $tagValues = $body->tags ?? null;
+        if (!is_string($value) || !is_array($tagValues)) {
             return new Response(400, $headers, '{}');
         }
         try {
-            $url = new Url($body->url);
-            $tags = new BookmarkTags($body->tags);
+            $url = new Url($value);
+            $tags = new BookmarkTags($tagValues);
         } catch (\InvalidArgumentException) {
             return new Response(400, $headers, '{}');
         }

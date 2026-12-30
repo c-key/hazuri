@@ -75,6 +75,27 @@ final class RequestBodyBoundaryTest extends TestCase
         self::assertSame($action === 'save' ? 409 : 404, $response->getStatusCode());
     }
 
+    #[DataProvider('archiveConfirmations')]
+    public function testArchiveRequiresTheExactConfirmationForItsMode(bool $dispatch, string $json, int $status): void
+    {
+        $store = new SqliteUrlStore(sys_get_temp_dir() . '/hazuri-body-' . bin2hex(random_bytes(12)));
+        $response = (new ArchiveRequestAction($store, $dispatch))->handle($this->request(Stream::create($json)));
+
+        self::assertSame($status, $response->getStatusCode());
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+    }
+
+    public static function archiveConfirmations(): iterable
+    {
+        yield 'local accepts local confirmation' => [false, '{"url":"https://example.com/bookmark","pending":true,"confirmedPublic":true}', 404];
+        yield 'dispatch accepts dispatch confirmation' => [true, '{"url":"https://example.com/bookmark","pending":true,"confirmedSend":true}', 404];
+        yield 'local confirmation does not authorize dispatch' => [true, '{"url":"https://example.com/bookmark","pending":true,"confirmedPublic":true}', 400];
+        yield 'dispatch confirmation does not authorize local nomination' => [false, '{"url":"https://example.com/bookmark","pending":true,"confirmedSend":true}', 400];
+        yield 'string true is not consent' => [true, '{"url":"https://example.com/bookmark","pending":true,"confirmedSend":"true"}', 400];
+        yield 'cancel does not require consent' => [true, '{"url":"https://example.com/bookmark","pending":false}', 404];
+        yield 'missing URL is rejected' => [true, '{"pending":true,"confirmedSend":true}', 400];
+    }
+
     private function handler(string $action, bool $expectSaveLookup = false): RequestHandlerInterface
     {
         if ($action === 'save') {
