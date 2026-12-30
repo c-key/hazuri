@@ -84,8 +84,10 @@ final class WaybackHttpTransport
     private static function readBody($stream): string
     {
         $response = @stream_get_contents($stream, self::MAX_RESPONSE_BYTES + 1);
+        // Some stream wrappers (e.g. php://temp) omit the timeout flag.
+        $metadata = stream_get_meta_data($stream) + ['timed_out' => false];
         if ($response === false || strlen($response) > self::MAX_RESPONSE_BYTES
-            || !feof($stream) || (stream_get_meta_data($stream)['timed_out'] ?? false)) {
+            || !feof($stream) || $metadata['timed_out']) {
             throw new \RuntimeException('Incomplete or oversized Wayback response');
         }
         return $response;

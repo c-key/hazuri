@@ -24,8 +24,15 @@ final class SafariSessionPreview
             throw new InvalidArgumentException('Unexpected plist document type.');
         }
         $document = new DOMDocument();
-        if ($input === '' || !@$document->loadXML($input, LIBXML_NONET | LIBXML_NO_XXE)
-            || ($document->doctype?->internalSubset ?? '') !== '') {
+        $document->resolveExternals = false;
+        $document->substituteEntities = false;
+        $flags = LIBXML_NONET;
+        // NO_XXE depends on the linked libxml version, not just the PHP version.
+        if (defined('LIBXML_NO_XXE')) {
+            $flags |= (int) constant('LIBXML_NO_XXE');
+        }
+        if ($input === '' || !@$document->loadXML($input, $flags)
+            || ($document->doctype->internalSubset ?? '') !== '') {
             throw new InvalidArgumentException('Invalid Safari XML plist.');
         }
         $xpath = new DOMXPath($document);
