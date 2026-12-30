@@ -79,19 +79,8 @@ final readonly class ImportUrlsService
             $this->logger->warning('Cannot read inbox entry');
             return;
         }
-        $title = null;
         try {
-            if (strlen($raw) > $limit) {
-                throw new InvalidArgumentException('Inbox entry exceeds size limit');
-            }
-            if ($file instanceof CollectionUrlFile) {
-                [$url, $title] = CollectionInboxPayload::decode($raw);
-            } else {
-                $url = new Url($raw);
-            }
-            if (!hash_equals(basename($path), $url->hash())) {
-                throw new InvalidArgumentException('Invalid inbox entry');
-            }
+            [$url, $title] = $this->decodeEntry($file, $raw, $limit);
         } catch (InvalidArgumentException) {
             $stats->incFailed();
             $this->logger->warning(@rename($processing, $invalid) ? 'Quarantined invalid entry' : 'Cannot quarantine entry');
@@ -111,5 +100,18 @@ final readonly class ImportUrlsService
             $stats->incFailed();
             $this->logger->warning('Cannot mark imported entry as done');
         }
+    }
+
+    /** @return array{Url, ?\App\Domain\Model\BookmarkTitle} */
+    private function decodeEntry(UrlFile|CollectionUrlFile $file, string $raw, int $limit): array
+    {
+        if (strlen($raw) > $limit) {
+            throw new InvalidArgumentException('Inbox entry exceeds size limit');
+        }
+        [$url, $title] = $file instanceof CollectionUrlFile ? CollectionInboxPayload::decode($raw) : [new Url($raw), null];
+        if (!hash_equals(basename($file->path()), $url->hash())) {
+            throw new InvalidArgumentException('Invalid inbox entry');
+        }
+        return [$url, $title];
     }
 }
