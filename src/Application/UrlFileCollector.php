@@ -57,11 +57,7 @@ final class UrlFileCollector implements \IteratorAggregate
             }
             if ($first && is_finite($deadline)) {
                 $first = false;
-                $tmp = $cursor . '.' . bin2hex(random_bytes(8));
-                if (@file_put_contents($tmp, $entry) !== strlen($entry) || !@rename($tmp, $cursor)) {
-                    @unlink($tmp);
-                    $this->logger?->warning('Cannot persist import rotation');
-                }
+                $this->persistCursor($cursor, $entry);
             }
             ++$this->users;
             $id = $collectionMode ? new CollectionId($matches[1]) : null;
@@ -71,26 +67,49 @@ final class UrlFileCollector implements \IteratorAggregate
             if (is_link($dir) || !is_dir($dir)) {
                 continue;
             }
-            foreach ($this->names($dir, $deadline) as $file) {
-                if (!preg_match('/^[a-f0-9]{64}(?:\.processing)?$/D', $file)) {
-                    continue;
-                }
-                $path = $dir . '/' . $file;
-                if (!is_file($path)) {
-                    continue;
-                }
-                if (str_ends_with($file, self::EXT_PROCESSING)) {
-                    $original = substr($path, 0, -strlen(self::EXT_PROCESSING));
-                    $mtime = filemtime($path);
-                    if ($mtime !== false && time() - $mtime >= self::RETRY_SECONDS && !file_exists($original) && !is_link($original)) {
-                        if (!@rename($path, $original)) {
-                            $this->logger?->warning('Cannot recover processing file');
-                        }
-                    }
-                    continue;
-                }
+            foreach ($this->pendingPaths($dir, $deadline) as $path) {
                 yield $id === null ? new UrlFile($matches[1], $matches[2], $path) : new CollectionUrlFile($id, $path);
             }
+        }
+    }
+
+    private function persistCursor(string $cursor, string $entry): void
+    {
+        $tmp = $cursor . '.' . bin2hex(random_bytes(8));
+        if (@file_put_contents($tmp, $entry) !== strlen($entry) || !@rename($tmp, $cursor)) {
+            @unlink($tmp);
+            $this->logger?->warning('Cannot persist import rotation');
+        }
+    }
+
+    /** @return \Generator<int, string> */
+    private function pendingPaths(string $dir, float $deadline): \Generator
+    {
+        foreach ($this->names($dir, $deadline) as $file) {
+            if (!preg_match('/^[a-f0-9]{64}(?:\.processing)?$/D', $file)) {
+                continue;
+            }
+            $path = $dir . '/' . $file;
+            if (!is_file($path)) {
+                continue;
+            }
+            if (str_ends_with($file, self::EXT_PROCESSING)) {
+                $this->recoverStalePath($path);
+                continue;
+            }
+            yield $path;
+        }
+    }
+
+    private function recoverStalePath(string $path): void
+    {
+        $original = substr($path, 0, -strlen(self::EXT_PROCESSING));
+        $mtime = filemtime($path);
+        if ($mtime === false || time() - $mtime < self::RETRY_SECONDS || file_exists($original) || is_link($original)) {
+            return;
+        }
+        if (!@rename($path, $original)) {
+            $this->logger?->warning('Cannot recover processing file');
         }
     }
 

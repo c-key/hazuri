@@ -120,6 +120,23 @@ final class UrlFileCollectorTest extends TestCase
         self::assertTrue($collector->expired());
     }
 
+    public function testRecoveryLeavesBothFilesIntactWhenOriginalExists(): void
+    {
+        $dir = $this->makeUrlsDir('carol', 'tok');
+        $original = $dir . '/' . hash('sha256', 'bookmark');
+        $processing = $original . UrlFileCollector::EXT_PROCESSING;
+        file_put_contents($original, 'new');
+        file_put_contents($processing, 'old');
+        touch($processing, time() - 3600);
+
+        $items = iterator_to_array(new UrlFileCollector($this->baseDir), false);
+
+        self::assertCount(1, $items);
+        self::assertSame($original, $items[0]->path());
+        self::assertSame('new', file_get_contents($original));
+        self::assertSame('old', file_get_contents($processing));
+    }
+
     public function testRecoversStaleProcessingFile(): void
     {
         $urlsDir = $this->makeUrlsDir('carol', 'tok');
