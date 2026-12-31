@@ -74,7 +74,14 @@ final readonly class SearchUris
         if ($stmt === false) {
             throw new RuntimeException('Could not inspect URL search schema');
         }
-        return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
+        $tables = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $name) {
+            if (!is_string($name)) {
+                throw new RuntimeException('Unexpected URL search schema entry');
+            }
+            $tables[$name] = true;
+        }
+        return $tables;
     }
 
     /** @param array<string, true> $tables */
