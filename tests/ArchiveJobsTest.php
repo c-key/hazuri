@@ -218,6 +218,26 @@ final class ArchiveJobsTest extends TestCase
         self::assertSame([$url->value(), $secondUrl->value()], $client->captures);
     }
 
+    public function testJobIsDeferredIfAnotherWorkerReservesCaptureDuringLookup(): void
+    {
+        [$db, $id, $url] = $this->fixture();
+        $jobs = new ArchiveJobs($db, $id);
+        $otherThrottle = new ArchiveThrottle($db);
+        $now = new \DateTimeImmutable('2026-12-25T00:00:00Z');
+        $client = $this->createMock(BookmarkArchiveClient::class);
+        $client->expects(self::once())->method('latestCapture')->with($url->value())
+            ->willReturnCallback(static function () use ($otherThrottle, $now): ?string {
+                self::assertTrue($otherThrottle->reserveCapture($now->getTimestamp()));
+                return null;
+            });
+        $client->expects(self::never())->method('capture');
+
+        self::assertTrue($jobs->enqueue($url));
+        $worker = new ProcessArchiveJob($jobs, $client, new ArchiveThrottle($db));
+        self::assertFalse($worker->runOne($now));
+        self::assertSame('queued', $db->query('SELECT state FROM collection_archive_jobs')->fetchColumn());
+    }
+
     public function testSharedCaptureReservationsAreSpacedAndPauseCannotBeShortened(): void
     {
         $db = new PDO('sqlite::memory:');

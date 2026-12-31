@@ -36,8 +36,14 @@ final readonly class ProcessArchiveJob
             $this->jobs->finish($job['id'], null, blocked: true);
             return true;
         }
+        return $this->processClaim($job['id'], $job['url'], $clock);
+    }
+
+    /** @param \Closure(): \DateTimeImmutable $clock */
+    private function processClaim(int $id, string $url, \Closure $clock): bool
+    {
         try {
-            $latest = $this->client->latestCapture($job['url']);
+            $latest = $this->client->latestCapture($url);
             $checkedAt = $clock();
             $date = $latest === null ? null : self::captureDate($latest);
             if ($latest !== null && ($date === null || $date > $checkedAt)) {
@@ -45,33 +51,39 @@ final readonly class ProcessArchiveJob
             }
         } catch (ArchiveRateLimited $limited) {
             $this->throttle->pauseUntil($limited->retryAt($clock()->getTimestamp()));
-            $this->jobs->defer($job['id']);
+            $this->jobs->defer($id);
             return false;
         } catch (\Exception) {
             // An unavailable or malformed lookup is not evidence that no snapshot exists.
-            $this->jobs->finish($job['id'], null);
+            $this->jobs->finish($id, null);
             return true;
         }
         if ($date !== null && $date >= $checkedAt->sub(new \DateInterval('P' . $this->maxAgeDays . 'D'))) {
-            $this->jobs->finish($job['id'], $latest);
+            $this->jobs->finish($id, $latest);
             return true;
         }
         if (!$this->throttle->reserveCapture($clock()->getTimestamp())) {
-            $this->jobs->defer($job['id']);
+            $this->jobs->defer($id);
             return false;
         }
+        $this->jobs->finish($id, $this->submitCapture($url, $clock));
+        return true;
+    }
+
+    /** @param \Closure(): \DateTimeImmutable $clock */
+    private function submitCapture(string $url, \Closure $clock): ?string
+    {
         try {
-            $timestamp = $this->client->capture($job['url']);
+            $timestamp = $this->client->capture($url);
         } catch (ArchiveRateLimited $limited) {
             $this->throttle->pauseUntil($limited->retryAt($clock()->getTimestamp()));
             // Without a provider guarantee, do not replay a submitted capture.
-            $timestamp = null;
+            return null;
         } catch (\Exception) {
             // A timeout may happen after the archive accepts the request.
-            $timestamp = null;
+            return null;
         }
-        $this->jobs->finish($job['id'], $timestamp !== null && self::captureDate($timestamp) !== null ? $timestamp : null);
-        return true;
+        return $timestamp !== null && self::captureDate($timestamp) !== null ? $timestamp : null;
     }
 
     private static function captureDate(string $timestamp): ?\DateTimeImmutable
