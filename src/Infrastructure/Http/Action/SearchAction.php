@@ -18,6 +18,7 @@ final readonly class SearchAction implements RequestHandlerInterface
         private bool $archiveDispatchEnabled = false,
     ) {}
 
+    #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $headers = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];

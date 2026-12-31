@@ -21,6 +21,7 @@ final readonly class WaybackClient implements BookmarkArchiveClient
         }
     }
 
+    #[\Override]
     public function latestCapture(string $url): ?string
     {
         self::requireCandidate($url);
@@ -44,6 +45,7 @@ final readonly class WaybackClient implements BookmarkArchiveClient
         return $timestamp;
     }
 
+    #[\Override]
     public function capture(string $url): ?string
     {
         self::requireCandidate($url);

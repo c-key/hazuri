@@ -37,6 +37,7 @@ final class FileUserRepository implements UserRepository
     /**
      * Prüft, ob für (Username, Token-Klartext) ein Verzeichnis existiert.
      */
+    #[\Override]
     public function verify(string $username, string $token): bool
     {
         if ($username === '' || $token === '') {
@@ -54,6 +55,7 @@ final class FileUserRepository implements UserRepository
      * Prüft, ob unter `storage_dir` ein Verzeichnis mit `<userhash>_*`
      * existiert (Benutzer ist registriert, unabhängig vom Token).
      */
+    #[\Override]
     public function hasUser(string $username): bool
     {
         if ($username === '' || !is_dir($this->baseDir)) {

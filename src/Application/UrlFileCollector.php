@@ -29,6 +29,7 @@ final class UrlFileCollector implements \IteratorAggregate
     public function users(): int { return $this->users; }
     public function expired(): bool { return $this->expired; }
 
+    #[\Override]
     public function getIterator(): Traversable
     {
         return $this->scan(INF);

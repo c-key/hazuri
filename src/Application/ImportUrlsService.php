@@ -36,7 +36,7 @@ final readonly class ImportUrlsService
         $stats = new ImportStats();
         $max = (int) ini_get('max_execution_time');
         $started = microtime(true);
-        $deadline = $started + min($budgetSeconds, $max > 0 ? max($max / 2, $max - 2) : INF);
+        $deadline = $started + (float) min($budgetSeconds, $max > 0 ? max($max / 2, $max - 2) : INF);
         foreach ($this->collector->scan($deadline) as $file) {
             if (microtime(true) >= $deadline) {
                 $stats->markMaxExecutionTime();

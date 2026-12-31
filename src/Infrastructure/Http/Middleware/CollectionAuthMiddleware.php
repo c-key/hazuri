@@ -15,6 +15,7 @@ final readonly class CollectionAuthMiddleware implements MiddlewareInterface
 {
     public function __construct(private ResolveCollectionContext $resolver) {}
 
+    #[\Override]
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         $headers = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];

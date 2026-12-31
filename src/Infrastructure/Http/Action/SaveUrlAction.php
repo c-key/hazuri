@@ -29,6 +29,7 @@ final class SaveUrlAction implements RequestHandlerInterface
 {
     public function __construct(private SaveUrlService $service, private ?CollectionInbox $collectionInbox = null) {}
 
+    #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $rawUsername = (string)($request->getAttribute('username') ?? '');

@@ -36,7 +36,7 @@ final readonly class Url
             } catch (\Uri\InvalidUriException) {
                 return UrlError::InvalidSyntax;
             }
-            return $uri->getHost() === null && (string) $uri->getPath() !== '' && parse_url($value) !== false
+            return $uri->getHost() === null && $uri->getPath() !== '' && parse_url($value) !== false
                 ? null : UrlError::InvalidSyntax;
         }
         return filter_var($value, FILTER_VALIDATE_URL) === false ? UrlError::InvalidSyntax : null;

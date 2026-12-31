@@ -68,15 +68,7 @@ final class AppConfig
         if ($urlsSubdir === $dbFilename) {
             throw new InvalidArgumentException('Conflicting storage paths');
         }
-        if ($urlsSubdir === '') {
-            throw new InvalidArgumentException('urls_subdir must not be empty');
-        }
         $this->urlsSubdir = $urlsSubdir;
-
-        $dbFilename = trim($dbFilename, DIRECTORY_SEPARATOR . '/');
-        if ($dbFilename === '') {
-            throw new InvalidArgumentException('db_filename must not be empty');
-        }
         $this->dbFilename = $dbFilename;
     }
 
