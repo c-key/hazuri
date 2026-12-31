@@ -15,6 +15,7 @@ final class CredentialRegistrySnapshot
 {
     public const MAX_BYTES = 1_048_576;
 
+    /** @phpstan-assert-if-true =string $value */
     public static function isHash(#[SensitiveParameter] mixed $value): bool
     {
         return is_string($value) && preg_match('/\A[a-f0-9]{64}\z/', $value) === 1;
@@ -37,30 +38,47 @@ final class CredentialRegistrySnapshot
         $seen = [];
         $owners = [];
         foreach ($snapshot->bindings as $entry) {
-            if (!$entry instanceof stdClass || count(get_object_vars($entry)) !== 4
-                || !self::isHash($entry->usernameHash ?? null) || !self::isHash($entry->tokenHash ?? null)
-                || !is_string($entry->collectionId ?? null) || !is_bool($entry->active ?? null)) {
-                throw new RuntimeException('Invalid credential registry');
-            }
-            try {
-                $id = new CollectionId($entry->collectionId);
-            } catch (InvalidArgumentException) {
-                throw new RuntimeException('Invalid credential registry');
-            }
-            $key = $entry->usernameHash . ':' . $entry->tokenHash;
-            if (isset($seen[$key]) || (isset($owners[$id->value]) && $owners[$id->value] !== $entry->usernameHash)) {
+            $binding = self::decodeBinding($entry);
+            $key = $binding['usernameHash'] . ':' . $binding['tokenHash'];
+            $id = $binding['collectionId'];
+            if (isset($seen[$key]) || (isset($owners[$id]) && $owners[$id] !== $binding['usernameHash'])) {
                 throw new RuntimeException('Conflicting credential registry bindings');
             }
             $seen[$key] = true;
-            $owners[$id->value] = $entry->usernameHash;
-            $bindings[] = [
-                'usernameHash' => $entry->usernameHash,
-                'tokenHash' => $entry->tokenHash,
-                'collectionId' => $id->value,
-                'active' => $entry->active,
-            ];
+            $owners[$id] = $binding['usernameHash'];
+            $bindings[] = $binding;
         }
         return $bindings;
+    }
+
+    /** @return array{usernameHash: string, tokenHash: string, collectionId: string, active: bool} */
+    private static function decodeBinding(#[SensitiveParameter] mixed $entry): array
+    {
+        if (!$entry instanceof stdClass || count(get_object_vars($entry)) !== 4) {
+            throw new RuntimeException('Invalid credential registry');
+        }
+
+        $usernameHash = $entry->usernameHash ?? null;
+        $tokenHash = $entry->tokenHash ?? null;
+        $collectionId = $entry->collectionId ?? null;
+        $active = $entry->active ?? null;
+        if (!self::isHash($usernameHash) || !self::isHash($tokenHash)
+            || !is_string($collectionId) || !is_bool($active)) {
+            throw new RuntimeException('Invalid credential registry');
+        }
+
+        try {
+            $id = new CollectionId($collectionId);
+        } catch (InvalidArgumentException) {
+            throw new RuntimeException('Invalid credential registry');
+        }
+
+        return [
+            'usernameHash' => $usernameHash,
+            'tokenHash' => $tokenHash,
+            'collectionId' => $id->value,
+            'active' => $active,
+        ];
     }
 
     public static function encode(#[SensitiveParameter] array $bindings): string

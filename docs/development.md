@@ -279,10 +279,11 @@ XDEBUG_MODE=coverage vendor/bin/infection --threads=2 --no-progress
 
 ### Befunde priorisieren
 
-Die [Quality Baseline für `efc8f84`](https://github.com/c-key/hazuri/actions/runs/52618293740)
-ist grün für Composer Audit und PHPStan, nicht für die informativen Checks
-PHPMD und Psalm. Die [Acceptance-CI desselben Stands](https://github.com/c-key/hazuri/actions/runs/52618293741)
-meldet 84,36 % Zeilenabdeckung (1.095 von 1.298); das ist kein Messwert für spätere Commits.
+Die [Quality Baseline für `ad01385`](https://github.com/c-key/hazuri/actions/runs/52864645775)
+ist grün für Composer Audit und PHPStan. PHPMD und Psalm lieferten weiterhin
+Befunde (beide Exit-Code 2); sie sind nicht blockierend. Die
+[Acceptance-CI desselben Stands](https://github.com/c-key/hazuri/actions/runs/52864645694)
+meldet 86,27 % Zeilenabdeckung (1.188 von 1.377). Das ist kein Messwert für spätere Commits.
 
 1. **Ausgabegrenzen:** Der Routing-Kernel liefert JSON-Fehler, und die
    Suchantwort setzt `application/json` mit `json_encode`. `public/index.php`

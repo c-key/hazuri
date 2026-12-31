@@ -68,6 +68,16 @@ final class FileCollectionCredentialLookupTest extends TestCase
         yield 'duplicate binding' => [json_encode(['version' => 1, 'bindings' => [$entry, $entry]])];
         yield 'conflicting owner' => [json_encode(['version' => 1, 'bindings' => [$entry, self::binding(user: 'bob')]])];
         yield 'invalid entry after match' => [json_encode(['version' => 1, 'bindings' => [$entry, ['active' => true]]])];
+        $next = self::binding(token: 'next');
+        foreach ([
+            'non-object entry' => array_values($next),
+            'non-string collection ID' => array_replace($next, ['collectionId' => 123]),
+            'invalid collection ID format' => array_replace($next, ['collectionId' => str_repeat('g', 32)]),
+            'non-boolean status' => array_replace($next, ['active' => 'true']),
+            'unexpected field' => $next + ['unexpected' => true],
+        ] as $case => $invalid) {
+            yield $case . ' after match' => [json_encode(['version' => 1, 'bindings' => [$entry, $invalid]], JSON_THROW_ON_ERROR)];
+        }
         yield 'unknown version' => ['{"version":2,"bindings":[]}'];
         yield 'invalid JSON' => ['{'];
         yield 'too large' => [str_repeat(' ', 1_048_577)];
