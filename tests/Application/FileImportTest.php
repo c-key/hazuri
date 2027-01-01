@@ -119,6 +119,23 @@ final class FileImportTest extends TestCase
         self::assertSame($oversized, file_get_contents($this->file . '.invalid'));
     }
 
+    public function testConflictingDoneStatePreservesBothFilesWithoutStoring(): void
+    {
+        self::assertTrue($this->submit());
+        $done = $this->file . '.done';
+        self::assertSame(8, file_put_contents($done, 'previous'));
+        $store = $this->createMock(\App\Domain\Port\UrlStore::class);
+        $store->expects(self::never())->method('storeByHash');
+
+        $stats = (new ImportUrlsService($this->base, $store))->import();
+
+        self::assertSame(1, $stats->failed());
+        self::assertSame(0, $stats->imported());
+        self::assertSame($this->url->value(), file_get_contents($this->file));
+        self::assertSame('previous', file_get_contents($done));
+        self::assertFileDoesNotExist($this->file . '.processing');
+    }
+
     public function testRetryAfterTemporaryFailure(): void
     {
         self::assertTrue($this->submit());

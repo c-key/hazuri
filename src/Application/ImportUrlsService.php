@@ -56,37 +56,21 @@ final readonly class ImportUrlsService
 
     private function importFile(UrlFile|CollectionUrlFile $file, ImportStats $stats): void
     {
-        $path = $file->path();
-        $processing = $path . UrlFileCollector::EXT_PROCESSING;
-        $done = $path . UrlFileCollector::EXT_DONE;
-        $invalid = $path . UrlFileCollector::EXT_INVALID;
-        foreach ([$processing, $done, $invalid] as $target) {
-            if (is_link($target) || file_exists($target)) {
-                $stats->incFailed();
-                $this->logger->warning('Conflicting inbox states');
-                return;
-            }
-        }
-        if (InboxEntryFile::modificationTime($path) === null || !@rename($path, $processing)) {
-            $stats->incFailed();
-            $this->logger->warning('Cannot claim inbox entry');
-            return;
-        }
-        // Retry age starts at claim time, not when the URI was submitted.
+        $entry = new InboxEntryFile($file->path());
         $limit = $file instanceof CollectionUrlFile ? CollectionInboxPayload::MAX_BYTES : 2048;
-        if (InboxEntryFile::modificationTime($processing) === null
-            || !@touch($processing)
-            || ($raw = @file_get_contents($processing, false, null, 0, $limit + 1)) === false
-        ) {
+        try {
+            $entry->claim();
+            $raw = $entry->read($limit);
+        } catch (\RuntimeException $error) {
             $stats->incFailed();
-            $this->logger->warning('Cannot read inbox entry');
+            $this->logger->warning($error->getMessage());
             return;
         }
         try {
             [$url, $title] = $this->decodeEntry($file, $raw, $limit);
         } catch (InvalidArgumentException) {
             $stats->incFailed();
-            $this->logger->warning(@rename($processing, $invalid) ? 'Quarantined invalid entry' : 'Cannot quarantine entry');
+            $this->logger->warning($entry->quarantine() ? 'Quarantined invalid entry' : 'Cannot quarantine entry');
             return;
         }
         try {
@@ -99,7 +83,7 @@ final readonly class ImportUrlsService
             return;
         }
         $inserted ? $stats->incImported() : $stats->incSkipped();
-        if (!@rename($processing, $done)) {
+        if (!$entry->complete()) {
             $stats->incFailed();
             $this->logger->warning('Cannot mark imported entry as done');
         }
