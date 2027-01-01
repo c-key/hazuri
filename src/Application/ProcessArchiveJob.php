@@ -43,12 +43,7 @@ final readonly class ProcessArchiveJob
     private function processClaim(int $id, string $url, \Closure $clock): bool
     {
         try {
-            $latest = $this->client->latestCapture($url);
-            $checkedAt = $clock();
-            $date = $latest === null ? null : self::captureDate($latest);
-            if ($latest !== null && ($date === null || $date > $checkedAt)) {
-                throw new \UnexpectedValueException('Invalid archive lookup timestamp');
-            }
+            $freshCapture = $this->findFreshCapture($url, $clock);
         } catch (ArchiveRateLimited $limited) {
             $this->throttle->pauseUntil($limited->retryAt($clock()->getTimestamp()));
             $this->jobs->defer($id);
@@ -58,8 +53,8 @@ final readonly class ProcessArchiveJob
             $this->jobs->finish($id, null);
             return true;
         }
-        if ($date !== null && $date >= $checkedAt->sub(new \DateInterval('P' . $this->maxAgeDays . 'D'))) {
-            $this->jobs->finish($id, $latest);
+        if ($freshCapture !== null) {
+            $this->jobs->finish($id, $freshCapture);
             return true;
         }
         if (!$this->throttle->reserveCapture($clock()->getTimestamp())) {
@@ -68,6 +63,22 @@ final readonly class ProcessArchiveJob
         }
         $this->jobs->finish($id, $this->submitCapture($url, $clock));
         return true;
+    }
+
+    /** @param \Closure(): \DateTimeImmutable $clock */
+    private function findFreshCapture(string $url, \Closure $clock): ?string
+    {
+        $latest = $this->client->latestCapture($url);
+        $checkedAt = $clock();
+        if ($latest === null) {
+            return null;
+        }
+        $date = self::captureDate($latest);
+        if ($date === null || $date > $checkedAt) {
+            throw new \UnexpectedValueException('Invalid archive lookup timestamp');
+        }
+        $cutoff = $checkedAt->sub(new \DateInterval('P' . $this->maxAgeDays . 'D'));
+        return $date >= $cutoff ? $latest : null;
     }
 
     /** @param \Closure(): \DateTimeImmutable $clock */
