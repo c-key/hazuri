@@ -18,6 +18,12 @@
    `issue` gibt Sammlungs-ID, Verwaltungs-ID und einmalig den Klartext-Token aus. Für diese Sammlungs-ID unter `storage_dir` das Verzeichnis `collection-<ID>` mit `0700` anlegen. Die CLI erstellt die Registry-Datei mit `0600`; Web-PHP muss sie trotzdem lesen können. Auf Hostinger die Eigentümerschaft und die Benutzeridentität von Web-PHP und Cron prüfen, statt die Rechte zu öffnen. Beide verwenden dieselbe Konfiguration und denselben Speicher. Die Web-API legt nur die Inbox in der vorhandenen Sammlung an; der CLI-Import erstellt die SQLite-Datenbank. Keine echten Tokens in Shell-Historie, Logs oder URLs übernehmen. Keine Migration für Neuinstallationen.
 5. Den PHP-CLI-Pfad des Hosters verwenden, beispielsweise `* * * * * /pfad/zu/php /pfad/zu/hazuri/bin/import.php`. Exit 75 bedeutet, dass bereits ein Import läuft; Exit 1 bedeutet einen Fehler. Die JSON-Statistik und Fehler überwachen. Nach einer Änderung am PHP-DI-Cache nur mit frischem Cache starten.
 
+## Grenzen des Inbox-Imports
+
+`bin/import.php` liest ausschließlich die konfigurierte lokale Inbox und ruft die eingereichten URLs nicht ab. Der Scan und die Wiederaufnahme akzeptieren nur reguläre Dateien mit genau einem Verzeichniseintrag. Links und Sonderdateien werden nicht als Inbox-Einträge verarbeitet. Beim Restore Inbox-Dateien als eigenständige Dateien wiederherstellen, nicht als Hardlinks.
+
+Die Dateiprüfungen ersetzen keine Rechtevergabe: `storage_dir` und die zugehörigen Verzeichnisse müssen unter Kontrolle der Installation stehen und dürfen für fremde lokale Benutzer nicht beschreibbar sein. `.import.lock` serialisiert die Importläufe, schützt aber nicht vor beliebigen Änderungen am Dateisystem.
+
 ## Backup und Wiederherstellung
 
 1. Annahme, Cron und Registry-Verwaltung anhalten; laufende Requests und Importe beenden. Sammlungsverzeichnisse, alle Inbox-Zustände (auch `.done` für die Duplikatprüfung), Konfiguration und den Git-/Lockfile-Stand sichern. Die Registry separat mit privaten Rechten sichern, auch wenn sie außerhalb von `storage_dir` liegt. Keine Tokens ins Abnahmeprotokoll übernehmen.

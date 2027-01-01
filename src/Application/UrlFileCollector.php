@@ -91,22 +91,22 @@ final class UrlFileCollector implements \IteratorAggregate
                 continue;
             }
             $path = $dir . '/' . $file;
-            if (!is_file($path)) {
+            $mtime = InboxEntryFile::modificationTime($path);
+            if ($mtime === null) {
                 continue;
             }
             if (str_ends_with($file, self::EXT_PROCESSING)) {
-                $this->recoverStalePath($path);
+                $this->recoverStalePath($path, $mtime);
                 continue;
             }
             yield $path;
         }
     }
 
-    private function recoverStalePath(string $path): void
+    private function recoverStalePath(string $path, int $mtime): void
     {
         $original = substr($path, 0, -strlen(self::EXT_PROCESSING));
-        $mtime = filemtime($path);
-        if ($mtime === false || time() - $mtime < self::RETRY_SECONDS || file_exists($original) || is_link($original)) {
+        if (time() - $mtime < self::RETRY_SECONDS || file_exists($original) || is_link($original)) {
             return;
         }
         if (!@rename($path, $original)) {

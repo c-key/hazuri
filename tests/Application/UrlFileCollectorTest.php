@@ -137,6 +137,31 @@ final class UrlFileCollectorTest extends TestCase
         self::assertSame('old', file_get_contents($processing));
     }
 
+    public function testScanAndRecoveryRequireStandaloneRegularFiles(): void
+    {
+        $dir = $this->makeUrlsDir('alice', 'tok');
+        $regular = $dir . '/' . str_repeat('a', 64);
+        $linked = $dir . '/' . str_repeat('b', 64);
+        $processing = $dir . '/' . str_repeat('c', 64) . UrlFileCollector::EXT_PROCESSING;
+        $directory = $dir . '/' . str_repeat('d', 64);
+        $source = $dir . '/notes.txt';
+        file_put_contents($regular, 'https://example.org');
+        file_put_contents($source, 'notes');
+        touch($source, time() - 3600);
+        self::assertTrue(link($source, $linked));
+        self::assertTrue(link($source, $processing));
+        self::assertTrue(mkdir($directory));
+
+        $items = iterator_to_array(new UrlFileCollector($this->baseDir), false);
+
+        self::assertCount(1, $items);
+        self::assertSame($regular, $items[0]->path());
+        self::assertFileExists($linked);
+        self::assertFileExists($processing);
+        self::assertFileDoesNotExist($dir . '/' . str_repeat('c', 64));
+        self::assertSame('notes', file_get_contents($source));
+    }
+
     public function testRecoversStaleProcessingFile(): void
     {
         $urlsDir = $this->makeUrlsDir('carol', 'tok');

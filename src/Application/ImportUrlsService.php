@@ -67,14 +67,17 @@ final readonly class ImportUrlsService
                 return;
             }
         }
-        if (is_link($path) || !@rename($path, $processing)) {
+        if (InboxEntryFile::modificationTime($path) === null || !@rename($path, $processing)) {
             $stats->incFailed();
             $this->logger->warning('Cannot claim inbox entry');
             return;
         }
         // Retry age starts at claim time, not when the URI was submitted.
         $limit = $file instanceof CollectionUrlFile ? CollectionInboxPayload::MAX_BYTES : 2048;
-        if (!@touch($processing) || ($raw = @file_get_contents($processing, false, null, 0, $limit + 1)) === false) {
+        if (InboxEntryFile::modificationTime($processing) === null
+            || !@touch($processing)
+            || ($raw = @file_get_contents($processing, false, null, 0, $limit + 1)) === false
+        ) {
             $stats->incFailed();
             $this->logger->warning('Cannot read inbox entry');
             return;
