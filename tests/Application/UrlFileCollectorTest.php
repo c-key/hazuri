@@ -124,6 +124,24 @@ final class UrlFileCollectorTest extends TestCase
         self::assertSame(basename(dirname($dir)), file_get_contents($cursor));
     }
 
+    public function testMalformedCursorRestartsAtFirstInbox(): void
+    {
+        $inboxes = [$this->makeUrlsDir('alice', 'tok'), $this->makeUrlsDir('bob', 'tok')];
+        sort($inboxes, SORT_STRING);
+        foreach ($inboxes as $inbox) {
+            file_put_contents($inbox . '/' . str_repeat('a', 64), 'https://example.org');
+        }
+        $first = basename(dirname($inboxes[0]));
+        $cursor = $this->baseDir . '/.import-cursor';
+        file_put_contents($cursor, $first . "\n");
+
+        $files = iterator_to_array((new UrlFileCollector($this->baseDir))->scan(microtime(true) + 10), false);
+
+        self::assertCount(2, $files);
+        self::assertSame($inboxes[0], dirname($files[0]->path()));
+        self::assertSame($first, file_get_contents($cursor));
+    }
+
     public function testScanBudgetIncludesSkippedEntries(): void
     {
         $dir = $this->makeUrlsDir('alice', 'test');

@@ -50,7 +50,7 @@ final class UrlFileCollector implements \IteratorAggregate
         $collectionMode = $this->config->collectionRegistryPath !== null;
         $cursor = $base . ($collectionMode ? '/.collection-import-cursor' : '/.import-cursor');
         $pattern = $collectionMode ? '/\Acollection-([a-f0-9]{32})\z/' : '/\A([a-f0-9]{64})_([a-f0-9]{64})\z/';
-        $last = $this->readCursor($cursor);
+        $last = $this->readCursor($cursor, $pattern);
         $saveCursor = is_finite($deadline);
         foreach ($this->rotatedNames($base, $deadline, $last, $pattern) as $entry) {
             if (!preg_match($pattern, $entry, $matches) || !self::isLocalDirectory($base . '/' . $entry)) {
@@ -72,13 +72,14 @@ final class UrlFileCollector implements \IteratorAggregate
         return !is_link($path) && is_dir($path);
     }
 
-    private function readCursor(string $cursor): string
+    private function readCursor(string $cursor, string $pattern): string
     {
         if (is_link($cursor) || !is_file($cursor)) {
             return '';
         }
+        // Read one byte beyond the longest valid name to reject trailing data.
         $last = @file_get_contents($cursor, false, null, 0, 130);
-        return $last ?: '';
+        return $last !== false && preg_match($pattern, $last) === 1 ? $last : '';
     }
 
     /**
