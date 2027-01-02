@@ -41,7 +41,7 @@ final class UrlFileCollector implements \IteratorAggregate
         $this->users = 0;
         $this->expired = false;
         $base = $this->config->storageDir();
-        if (is_link($base) || !is_dir($base)) {
+        if (!self::isLocalDirectory($base)) {
             return;
         }
         // Rotate the starting collection between locked CLI runs, even if a
@@ -50,27 +50,52 @@ final class UrlFileCollector implements \IteratorAggregate
         $collectionMode = $this->config->collectionRegistryPath !== null;
         $cursor = $base . ($collectionMode ? '/.collection-import-cursor' : '/.import-cursor');
         $pattern = $collectionMode ? '/\Acollection-([a-f0-9]{32})\z/' : '/\A([a-f0-9]{64})_([a-f0-9]{64})\z/';
-        $last = !is_link($cursor) && is_file($cursor) ? @file_get_contents($cursor, false, null, 0, 130) : false;
-        $first = true;
-        foreach ($this->rotatedNames($base, $deadline, $last ?: '', $pattern) as $entry) {
-            if (!preg_match($pattern, $entry, $matches) || is_link($base . '/' . $entry) || !is_dir($base . '/' . $entry)) {
+        $last = $this->readCursor($cursor);
+        $saveCursor = is_finite($deadline);
+        foreach ($this->rotatedNames($base, $deadline, $last, $pattern) as $entry) {
+            if (!preg_match($pattern, $entry, $matches) || !self::isLocalDirectory($base . '/' . $entry)) {
                 continue;
             }
-            if ($first && is_finite($deadline)) {
-                $first = false;
+            if ($saveCursor) {
+                $saveCursor = false;
                 $this->persistCursor($cursor, $entry);
             }
             ++$this->users;
-            $id = $collectionMode ? new CollectionId($matches[1]) : null;
-            $dir = $id === null
-                ? $this->config->urlsDir($matches[1], $matches[2])
-                : $this->config->collectionDir($id) . '/' . $this->config->urlsSubdir();
-            if (is_link($dir) || !is_dir($dir)) {
-                continue;
+            foreach ($this->inboxFiles($matches, $collectionMode, $deadline) as $file) {
+                yield $file;
             }
-            foreach ($this->pendingPaths($dir, $deadline) as $path) {
-                yield $id === null ? new UrlFile($matches[1], $matches[2], $path) : new CollectionUrlFile($id, $path);
-            }
+        }
+    }
+
+    private static function isLocalDirectory(string $path): bool
+    {
+        return !is_link($path) && is_dir($path);
+    }
+
+    private function readCursor(string $cursor): string
+    {
+        if (is_link($cursor) || !is_file($cursor)) {
+            return '';
+        }
+        $last = @file_get_contents($cursor, false, null, 0, 130);
+        return $last ?: '';
+    }
+
+    /**
+     * @param array<array-key, string> $matches
+     * @return \Generator<int, UrlFile|CollectionUrlFile>
+     */
+    private function inboxFiles(array $matches, bool $collectionMode, float $deadline): \Generator
+    {
+        $id = $collectionMode ? new CollectionId($matches[1]) : null;
+        $dir = $id === null
+            ? $this->config->urlsDir($matches[1], $matches[2])
+            : $this->config->collectionDir($id) . '/' . $this->config->urlsSubdir();
+        if (!self::isLocalDirectory($dir)) {
+            return;
+        }
+        foreach ($this->pendingPaths($dir, $deadline) as $path) {
+            yield $id === null ? new UrlFile($matches[1], $matches[2], $path) : new CollectionUrlFile($id, $path);
         }
     }
 

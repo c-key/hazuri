@@ -111,6 +111,19 @@ final class UrlFileCollectorTest extends TestCase
         self::assertSame(0, $collector->users());
     }
 
+    public function testUnlimitedScanDoesNotAdvanceImportCursor(): void
+    {
+        $dir = $this->makeUrlsDir('alice', 'tok');
+        file_put_contents($dir . '/' . str_repeat('a', 64), 'https://example.org');
+        $cursor = $this->baseDir . '/.import-cursor';
+        $collector = new UrlFileCollector($this->baseDir);
+
+        self::assertCount(1, iterator_to_array($collector, false));
+        self::assertFileDoesNotExist($cursor);
+        self::assertCount(1, iterator_to_array($collector->scan(microtime(true) + 10), false));
+        self::assertSame(basename(dirname($dir)), file_get_contents($cursor));
+    }
+
     public function testScanBudgetIncludesSkippedEntries(): void
     {
         $dir = $this->makeUrlsDir('alice', 'test');
