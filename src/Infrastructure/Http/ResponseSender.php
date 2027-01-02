@@ -16,8 +16,14 @@ final class ResponseSender implements SapiEmitter
     #[\Override]
     public function send(ResponseInterface $response): void
     {
+        $headers = $response->getHeaders();
+        self::validateHeaders($headers);
+
         http_response_code($response->getStatusCode());
-        foreach ($response->getHeaders() as $name => $values) {
+        if (!$response->hasHeader('Content-Type')) {
+            header('Content-Type: text/plain; charset=utf-8');
+        }
+        foreach ($headers as $name => $values) {
             foreach ($values as $value) {
                 header(sprintf('%s: %s', $name, $value), false);
             }
@@ -27,5 +33,20 @@ final class ResponseSender implements SapiEmitter
             $body->rewind();
         }
         echo $body->getContents();
+    }
+
+    /** @param array<array-key, string[]> $headers */
+    private static function validateHeaders(array $headers): void
+    {
+        foreach ($headers as $name => $values) {
+            if (preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/', (string) $name) !== 1) {
+                throw new \UnexpectedValueException('Invalid response header name');
+            }
+            foreach ($values as $value) {
+                if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $value) !== 0) {
+                    throw new \UnexpectedValueException('Invalid response header value');
+                }
+            }
+        }
     }
 }
